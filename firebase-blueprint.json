@@ -1,0 +1,168 @@
+{
+  "entities": {
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Public storefront settings, hero copy, banner state, and retail contact details (no private owner PII).",
+      "type": "object",
+      "properties": {
+        "shopName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "shortName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "whatsapp": { "type": "string", "maxLength": 24, "pattern": "^[0-9]{0,24}$" },
+        "address": { "type": "string", "maxLength": 200 },
+        "mapQuery": { "type": "string", "maxLength": 200 },
+        "timing": { "type": "string", "maxLength": 160 },
+        "instagram": { "type": "string", "maxLength": 240 },
+        "heroKicker": { "type": "string", "maxLength": 120 },
+        "heroTitle": { "type": "string", "maxLength": 160 },
+        "heroSub": { "type": "string", "maxLength": 400 },
+        "offerText": { "type": "string", "maxLength": 300 },
+        "offerActive": { "type": "boolean" },
+        "showOutOfStock": { "type": "boolean" },
+        "lowStockAt": { "type": "number" },
+        "version": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "shopName",
+        "shortName",
+        "tagline",
+        "phone",
+        "whatsapp",
+        "address",
+        "mapQuery",
+        "timing",
+        "instagram",
+        "heroKicker",
+        "heroTitle",
+        "heroSub",
+        "offerText",
+        "offerActive",
+        "showOutOfStock",
+        "lowStockAt",
+        "version",
+        "updatedAt"
+      ]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Storefront product category.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "icon": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "icon", "sortOrder", "updatedAt"]
+    },
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product with live stock count, specifications, and image URLs.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "brand": { "type": "string", "maxLength": 80 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "mrp": { "type": "number" },
+        "price": { "type": "number" },
+        "stock": { "type": "number" },
+        "tags": { "type": "array", "description": "Bounded list of up to 10 tags" },
+        "highlights": { "type": "array", "description": "Bounded list of up to 15 highlight strings" },
+        "specs": { "type": "object", "description": "Specification key-value map" },
+        "desc": { "type": "string", "maxLength": 2000 },
+        "ram": { "type": "number" },
+        "ssd": { "type": "number" },
+        "images": { "type": "array", "description": "Bounded list of up to 10 image URLs or relative paths" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id",
+        "name",
+        "brand",
+        "category",
+        "mrp",
+        "price",
+        "stock",
+        "tags",
+        "highlights",
+        "specs",
+        "desc",
+        "images",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Service": {
+      "title": "Service",
+      "description": "Repair or maintenance service offered by the shop.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "desc": { "type": "string", "maxLength": 600 },
+        "price": { "type": "string", "maxLength": 80 },
+        "icon": { "type": "string", "minLength": 1, "maxLength": 40, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "desc", "price", "icon", "sortOrder", "updatedAt"]
+    },
+    "Review": {
+      "title": "Review",
+      "description": "Customer testimonial displayed on the storefront.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "text": { "type": "string", "minLength": 1, "maxLength": 600 },
+        "stars": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "text", "stars", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin record stored in /admins/{userId} for RBAC verification.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "role": { "type": "string", "enum": ["admin"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "role", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/storeConfig/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Public storefront configuration document (configId = 'public')."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Catalog categories displayed in storefront navigation and filters."
+    },
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Catalog products with live inventory and pricing."
+    },
+    "/services/{serviceId}": {
+      "schema": { "$ref": "#/entities/Service" },
+      "description": "Shop services bookable on WhatsApp."
+    },
+    "/reviews/{reviewId}": {
+      "schema": { "$ref": "#/entities/Review" },
+      "description": "Storefront customer reviews."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Private RBAC registry of authorized store administrators."
+    }
+  }
+}

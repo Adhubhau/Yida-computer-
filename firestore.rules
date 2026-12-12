@@ -1,0 +1,284 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global Safety Net — default deny all unmatched paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Global Hardened Helpers ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'adhwaryurajvaidya6@gmail.com' ||
+        request.auth.token.email == 'adhwaryurajvaidya247@gmail.com'
+      );
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || (
+        isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isOptionalNumber(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isStringList(arr, maxItems, maxItemLen) {
+      return arr is list &&
+        arr.size() <= maxItems &&
+        (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+    }
+
+    // ---------- Entity Validation Blueprints (synchronized with firebase-blueprint.json) ----------
+    function isValidStoreConfig(data) {
+      return data.keys().hasAll([
+          'shopName', 'shortName', 'tagline', 'phone', 'whatsapp',
+          'address', 'mapQuery', 'timing', 'instagram',
+          'heroKicker', 'heroTitle', 'heroSub', 'offerText',
+          'offerActive', 'showOutOfStock', 'lowStockAt', 'version', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'shopName', 'shortName', 'tagline', 'phone', 'whatsapp',
+          'address', 'mapQuery', 'timing', 'instagram',
+          'heroKicker', 'heroTitle', 'heroSub', 'offerText',
+          'offerActive', 'showOutOfStock', 'lowStockAt', 'version', 'updatedAt'
+        ]) &&
+        isBoundedString(data.shopName, 1, 120) &&
+        isBoundedString(data.shortName, 1, 80) &&
+        isBoundedString(data.tagline, 0, 200) &&
+        isBoundedString(data.phone, 0, 32) &&
+        isBoundedString(data.whatsapp, 0, 24) && data.whatsapp.matches('^[0-9]{0,24}$') &&
+        isBoundedString(data.address, 0, 200) &&
+        isBoundedString(data.mapQuery, 0, 200) &&
+        isBoundedString(data.timing, 0, 160) &&
+        isBoundedString(data.instagram, 0, 240) &&
+        isBoundedString(data.heroKicker, 0, 120) &&
+        isBoundedString(data.heroTitle, 0, 160) &&
+        isBoundedString(data.heroSub, 0, 400) &&
+        isBoundedString(data.offerText, 0, 300) &&
+        data.offerActive is bool &&
+        data.showOutOfStock is bool &&
+        data.lowStockAt is number && data.lowStockAt >= 0 && data.lowStockAt <= 1000 &&
+        data.version is number && data.version >= 0 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidCategory(data, categoryId) {
+      return data.keys().hasAll(['id', 'name', 'icon', 'sortOrder', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'icon', 'sortOrder', 'updatedAt']) &&
+        isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == categoryId &&
+        isBoundedString(data.name, 1, 80) &&
+        isBoundedString(data.icon, 1, 40) && data.icon.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidProduct(data, productId) {
+      return data.keys().hasAll([
+          'id', 'name', 'brand', 'category', 'mrp', 'price', 'stock',
+          'tags', 'highlights', 'specs', 'desc', 'images', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'name', 'brand', 'category', 'mrp', 'price', 'stock',
+          'tags', 'highlights', 'specs', 'desc', 'ram', 'ssd', 'images', 'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == productId &&
+        isBoundedString(data.name, 1, 160) &&
+        isBoundedString(data.brand, 0, 80) &&
+        isBoundedString(data.category, 1, 64) && data.category.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.mrp is number && data.mrp >= 0 && data.mrp <= 10000000 &&
+        data.price is number && data.price >= 0 && data.price <= 10000000 &&
+        data.stock is number && data.stock >= 0 && data.stock <= 100000 &&
+        isStringList(data.tags, 10, 32) &&
+        isStringList(data.highlights, 15, 120) &&
+        data.specs is map && data.specs.size() <= 40 &&
+        isBoundedString(data.desc, 0, 2000) &&
+        isOptionalNumber(data, 'ram', 0, 4096) &&
+        isOptionalNumber(data, 'ssd', 0, 65536) &&
+        isStringList(data.images, 10, 500) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidService(data, serviceId) {
+      return data.keys().hasAll(['id', 'name', 'desc', 'price', 'icon', 'sortOrder', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'desc', 'price', 'icon', 'sortOrder', 'updatedAt']) &&
+        isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == serviceId &&
+        isBoundedString(data.name, 1, 120) &&
+        isBoundedString(data.desc, 0, 600) &&
+        isBoundedString(data.price, 0, 80) &&
+        isBoundedString(data.icon, 1, 40) && data.icon.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidReview(data, reviewId) {
+      return data.keys().hasAll(['id', 'name', 'text', 'stars', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'name', 'text', 'stars', 'createdAt', 'updatedAt']) &&
+        isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == reviewId &&
+        isBoundedString(data.name, 1, 80) &&
+        isBoundedString(data.text, 1, 600) &&
+        data.stars is number && data.stars >= 1 && data.stars <= 5 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminUser(data, userId) {
+      return data.keys().hasAll(['uid', 'email', 'role', 'createdAt']) &&
+        data.keys().hasOnly(['uid', 'email', 'role', 'createdAt']) &&
+        isBoundedString(data.uid, 1, 128) && data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == userId &&
+        isBoundedString(data.email, 3, 200) &&
+        data.role == 'admin' &&
+        data.createdAt is timestamp;
+    }
+
+    // ---------- /storeConfig/{configId} ----------
+    match /storeConfig/{configId} {
+      allow get: if isValidId(configId) && configId == 'public';
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(configId) && configId == 'public' &&
+        isValidStoreConfig(incoming()) &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(configId) && configId == 'public' &&
+        isValidStoreConfig(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'shopName', 'shortName', 'tagline', 'phone', 'whatsapp',
+          'address', 'mapQuery', 'timing', 'instagram',
+          'heroKicker', 'heroTitle', 'heroSub', 'offerText',
+          'offerActive', 'showOutOfStock', 'lowStockAt', 'version', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
+    // ---------- /categories/{categoryId} ----------
+    match /categories/{categoryId} {
+      allow get: if isValidId(categoryId);
+      allow list: if resource.data.id is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(categoryId) &&
+        isValidCategory(incoming(), categoryId) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'icon', 'sortOrder', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(categoryId) && isAdmin();
+    }
+
+    // ---------- /products/{productId} ----------
+    match /products/{productId} {
+      allow get: if isValidId(productId);
+      allow list: if resource.data.id is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().createdAt == request.time &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/categories/$(incoming().category));
+      allow update: if isVerifiedUser() &&
+        isValidId(productId) &&
+        isValidProduct(incoming(), productId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          // Action: Quick stock update
+          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']) ||
+          // Action: Full admin product edit
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'brand', 'category', 'mrp', 'price', 'stock',
+            'tags', 'highlights', 'specs', 'desc', 'ram', 'ssd', 'images', 'updatedAt'
+          ])
+        ) &&
+        isAdmin() &&
+        existsAfter(/databases/$(database)/documents/categories/$(incoming().category));
+      allow delete: if isVerifiedUser() && isValidId(productId) && isAdmin();
+    }
+
+    // ---------- /services/{serviceId} ----------
+    match /services/{serviceId} {
+      allow get: if isValidId(serviceId);
+      allow list: if resource.data.id is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(serviceId) &&
+        isValidService(incoming(), serviceId) &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(serviceId) &&
+        isValidService(incoming(), serviceId) &&
+        incoming().id == existing().id &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'desc', 'price', 'icon', 'sortOrder', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(serviceId) && isAdmin();
+    }
+
+    // ---------- /reviews/{reviewId} ----------
+    match /reviews/{reviewId} {
+      allow get: if isValidId(reviewId);
+      allow list: if resource.data.id is string;
+      allow create: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming(), reviewId) &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(reviewId) &&
+        isValidReview(incoming(), reviewId) &&
+        incoming().id == existing().id &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'text', 'stars', 'updatedAt']) &&
+        isAdmin();
+      allow delete: if isVerifiedUser() && isValidId(reviewId) && isAdmin();
+    }
+
+    // ---------- /admins/{userId} (Private RBAC Registry) ----------
+    match /admins/{userId} {
+      allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
+      allow list: if isAdmin() && resource.data.role == 'admin';
+      allow create: if isVerifiedUser() &&
+        isValidId(userId) &&
+        isValidAdminUser(incoming(), userId) &&
+        incoming().createdAt == request.time &&
+        isAdmin();
+      allow update: if false;
+      allow delete: if isVerifiedUser() && isValidId(userId) && request.auth.uid != userId && isAdmin();
+    }
+  }
+}
