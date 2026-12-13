@@ -1,16 +1,22 @@
 {
-  "name": "atoz-computers",
+  "name": "yida-computers",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "node --check server.js",
-    "lint": "node --check server.js && npx eslint firestore.rules"
+    "test": "node --test tests/repair1-security.test.mjs tests/phase2-catalog.test.mjs tests/phase3-frontend-seo-pwa.test.mjs",
+    "test:emulator": "firebase emulators:exec --only firestore,storage \"node --test tests/firestore-rules.emulator.test.mjs\"",
+    "build": "node --check server.js && node --check scripts/build-public.mjs && node --check sw.js && node --check js/image-validation.js && node --check js/bulk-import-engine.js && node --check js/firebase-client.js && node --check js/store.js && node --check js/admin.js && node --check js/app.js && node scripts/build-public.mjs",
+    "lint": "npm run build && npx eslint firestore.rules"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "@firebase/rules-unit-testing": "^6.0.0",
+    "express": "^4.21.2",
+    "fflate": "^0.8.4",
+    "firebase": "^13.5.0",
+    "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "devDependencies": {
     "@firebase/eslint-plugin-security-rules": "^0.0.2",

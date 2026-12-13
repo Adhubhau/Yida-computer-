@@ -7,13 +7,18 @@
       "properties": {
         "shopName": { "type": "string", "minLength": 1, "maxLength": 120 },
         "shortName": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "brandSubtitle": { "type": "string", "maxLength": 120 },
+        "firmName": { "type": "string", "maxLength": 120 },
+        "gstin": { "type": "string", "maxLength": 24, "pattern": "^[A-Z0-9]{0,24}$" },
         "tagline": { "type": "string", "maxLength": 200 },
         "phone": { "type": "string", "maxLength": 32 },
+        "servicePhone": { "type": "string", "maxLength": 32 },
         "whatsapp": { "type": "string", "maxLength": 24, "pattern": "^[0-9]{0,24}$" },
+        "whatsappCatalog": { "type": "string", "maxLength": 240 },
         "address": { "type": "string", "maxLength": 200 },
         "mapQuery": { "type": "string", "maxLength": 200 },
         "timing": { "type": "string", "maxLength": 160 },
-        "instagram": { "type": "string", "maxLength": 240 },
+        "instagram": { "type": "string", "maxLength": 240, "pattern": "^(|https://[^\\s<>\"'`]+)$" },
         "heroKicker": { "type": "string", "maxLength": 120 },
         "heroTitle": { "type": "string", "maxLength": 160 },
         "heroSub": { "type": "string", "maxLength": 400 },
@@ -64,6 +69,7 @@
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "sku": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9._/-]*$" },
         "name": { "type": "string", "minLength": 1, "maxLength": 160 },
         "brand": { "type": "string", "maxLength": 80 },
         "category": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
@@ -76,7 +82,9 @@
         "desc": { "type": "string", "maxLength": 2000 },
         "ram": { "type": "number" },
         "ssd": { "type": "number" },
-        "images": { "type": "array", "description": "Bounded list of up to 10 image URLs or relative paths" },
+        "images": { "type": "array", "description": "Bounded list of up to 10 safe HTTPS or local image URLs" },
+        "rev": { "type": "integer", "description": "Optimistic concurrency revision counter" },
+        "importBatchId": { "type": "string", "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]*$" },
         "createdAt": { "type": "string", "format": "date-time" },
         "updatedAt": { "type": "string", "format": "date-time" }
       },
@@ -137,6 +145,30 @@
         "createdAt": { "type": "string", "format": "date-time" }
       },
       "required": ["uid", "email", "role", "createdAt"]
+    },
+    "ImportLog": {
+      "title": "ImportLog",
+      "description": "Immutable admin audit record for a completed bulk catalog import.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "fileName": { "type": "string", "minLength": 1, "maxLength": 160 },
+        "format": { "type": "string", "enum": ["csv", "xlsx", "xls", "zip", "json"] },
+        "totalRows": { "type": "integer" },
+        "createdCount": { "type": "integer" },
+        "updatedCount": { "type": "integer" },
+        "skippedCount": { "type": "integer" },
+        "failedCount": { "type": "integer" },
+        "imagesUploaded": { "type": "integer" },
+        "errorsSample": { "type": "array" },
+        "adminEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "id", "fileName", "format", "totalRows", "createdCount",
+        "updatedCount", "skippedCount", "failedCount", "imagesUploaded",
+        "adminEmail", "createdAt"
+      ]
     }
   },
   "firestore": {
@@ -150,7 +182,7 @@
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Catalog products with live inventory and pricing."
+      "description": "Catalog products with live inventory, SKU, optimistic revision, and pricing."
     },
     "/services/{serviceId}": {
       "schema": { "$ref": "#/entities/Service" },
@@ -159,6 +191,10 @@
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
       "description": "Storefront customer reviews."
+    },
+    "/importLogs/{logId}": {
+      "schema": { "$ref": "#/entities/ImportLog" },
+      "description": "Admin-only immutable bulk import audit history."
     },
     "/admins/{userId}": {
       "schema": { "$ref": "#/entities/AdminUser" },

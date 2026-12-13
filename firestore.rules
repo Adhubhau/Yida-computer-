@@ -26,20 +26,32 @@ service cloud.firestore {
     }
 
     function isVerifiedUser() {
-      return isSignedIn() && request.auth.token.email_verified == true;
+      return isSignedIn() &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.firebase.sign_in_provider == 'google.com';
     }
 
-    function isBootstrappedAdmin() {
-      return isVerifiedUser() && (
-        request.auth.token.email == 'adhwaryurajvaidya6@gmail.com' ||
-        request.auth.token.email == 'adhwaryurajvaidya247@gmail.com'
-      );
+    // Google Sign-In ONLY admin authorization verified via Firebase Auth + /admins/{uid} RBAC
+    function isBootstrappedOwner() {
+      return isVerifiedUser() &&
+        request.auth.token.email in [
+          'adhwaryurajvaidya6@gmail.com',
+          'adhwaryurajvaidya247@gmail.com'
+        ];
+    }
+
+    function isRegisteredAdmin() {
+      return isVerifiedUser() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.role == 'admin' &&
+        get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.email == request.auth.token.email;
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin() || (
-        isVerifiedUser() &&
-        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      return isVerifiedUser() && (
+        request.auth.token.admin == true ||
+        isBootstrappedOwner() ||
+        isRegisteredAdmin()
       );
     }
 
@@ -51,10 +63,112 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
     }
 
-    function isStringList(arr, maxItems, maxItemLen) {
+    function isOptionalBoundedString(data, key, maxLen, pattern) {
+      return !(key in data) || data[key] == null || (
+        data[key] is string &&
+        data[key].size() <= maxLen &&
+        data[key].matches(pattern)
+      );
+    }
+
+    function isOptionalInt(data, key, minVal, maxVal) {
+      return !(key in data) || data[key] == null || (data[key] is int && data[key] >= minVal && data[key] <= maxVal);
+    }
+
+    function isSafeImageUrl(u) {
+      return u is string &&
+        u.size() >= 1 &&
+        u.size() <= 500 &&
+        !u.matches('^data:.*') &&
+        !u.matches('^javascript:.*') &&
+        !u.matches('^vbscript:.*') &&
+        !u.matches('^blob:.*') &&
+        !u.matches('^http://.*') &&
+        !u.matches('^/api/image/.*') &&
+        !u.matches('.*\\.\\..*') &&
+        (
+          (
+            u.matches('^https://[^\\s<>"\'`]+$') &&
+            !u.matches('(?i).*\\.(svg|svgz|html?|xhtml|js|mjs|php|exe|sh)(\\?.*|#.*)?$')
+          ) ||
+          u.matches('^img/[a-zA-Z0-9._/\\-]+\\.(webp|png|jpg|jpeg)$') ||
+          u == 'favicon.svg'
+        );
+    }
+
+    function isSafeImageList(arr) {
       return arr is list &&
-        arr.size() <= maxItems &&
-        (arr.size() == 0 || (arr[0] is string && arr[0].size() <= maxItemLen));
+        arr.size() <= 10 &&
+        (arr.size() <= 0 || isSafeImageUrl(arr[0])) &&
+        (arr.size() <= 1 || isSafeImageUrl(arr[1])) &&
+        (arr.size() <= 2 || isSafeImageUrl(arr[2])) &&
+        (arr.size() <= 3 || isSafeImageUrl(arr[3])) &&
+        (arr.size() <= 4 || isSafeImageUrl(arr[4])) &&
+        (arr.size() <= 5 || isSafeImageUrl(arr[5])) &&
+        (arr.size() <= 6 || isSafeImageUrl(arr[6])) &&
+        (arr.size() <= 7 || isSafeImageUrl(arr[7])) &&
+        (arr.size() <= 8 || isSafeImageUrl(arr[8])) &&
+        (arr.size() <= 9 || isSafeImageUrl(arr[9]));
+    }
+
+    function isSafeTagList(arr) {
+      return arr is list &&
+        arr.size() <= 10 &&
+        (arr.size() <= 0 || isBoundedString(arr[0], 1, 32)) &&
+        (arr.size() <= 1 || isBoundedString(arr[1], 1, 32)) &&
+        (arr.size() <= 2 || isBoundedString(arr[2], 1, 32)) &&
+        (arr.size() <= 3 || isBoundedString(arr[3], 1, 32)) &&
+        (arr.size() <= 4 || isBoundedString(arr[4], 1, 32)) &&
+        (arr.size() <= 5 || isBoundedString(arr[5], 1, 32)) &&
+        (arr.size() <= 6 || isBoundedString(arr[6], 1, 32)) &&
+        (arr.size() <= 7 || isBoundedString(arr[7], 1, 32)) &&
+        (arr.size() <= 8 || isBoundedString(arr[8], 1, 32)) &&
+        (arr.size() <= 9 || isBoundedString(arr[9], 1, 32));
+    }
+
+    function isSafeHighlightList(arr) {
+      return arr is list &&
+        arr.size() <= 15 &&
+        (arr.size() <= 0 || isBoundedString(arr[0], 1, 120)) &&
+        (arr.size() <= 1 || isBoundedString(arr[1], 1, 120)) &&
+        (arr.size() <= 2 || isBoundedString(arr[2], 1, 120)) &&
+        (arr.size() <= 3 || isBoundedString(arr[3], 1, 120)) &&
+        (arr.size() <= 4 || isBoundedString(arr[4], 1, 120)) &&
+        (arr.size() <= 5 || isBoundedString(arr[5], 1, 120)) &&
+        (arr.size() <= 6 || isBoundedString(arr[6], 1, 120)) &&
+        (arr.size() <= 7 || isBoundedString(arr[7], 1, 120)) &&
+        (arr.size() <= 8 || isBoundedString(arr[8], 1, 120)) &&
+        (arr.size() <= 9 || isBoundedString(arr[9], 1, 120)) &&
+        (arr.size() <= 10 || isBoundedString(arr[10], 1, 120)) &&
+        (arr.size() <= 11 || isBoundedString(arr[11], 1, 120)) &&
+        (arr.size() <= 12 || isBoundedString(arr[12], 1, 120)) &&
+        (arr.size() <= 13 || isBoundedString(arr[13], 1, 120)) &&
+        (arr.size() <= 14 || isBoundedString(arr[14], 1, 120));
+    }
+
+    function isSafeErrorSampleList(arr) {
+      return arr is list &&
+        arr.size() <= 20 &&
+        (arr.size() <= 0 || isBoundedString(arr[0], 1, 240)) &&
+        (arr.size() <= 1 || isBoundedString(arr[1], 1, 240)) &&
+        (arr.size() <= 2 || isBoundedString(arr[2], 1, 240)) &&
+        (arr.size() <= 3 || isBoundedString(arr[3], 1, 240)) &&
+        (arr.size() <= 4 || isBoundedString(arr[4], 1, 240)) &&
+        (arr.size() <= 5 || isBoundedString(arr[5], 1, 240)) &&
+        (arr.size() <= 6 || isBoundedString(arr[6], 1, 240)) &&
+        (arr.size() <= 7 || isBoundedString(arr[7], 1, 240)) &&
+        (arr.size() <= 8 || isBoundedString(arr[8], 1, 240)) &&
+        (arr.size() <= 9 || isBoundedString(arr[9], 1, 240)) &&
+        (arr.size() <= 10 || isBoundedString(arr[10], 1, 240)) &&
+        (arr.size() <= 11 || isBoundedString(arr[11], 1, 240)) &&
+        (arr.size() <= 12 || isBoundedString(arr[12], 1, 240)) &&
+        (arr.size() <= 13 || isBoundedString(arr[13], 1, 240)) &&
+        (arr.size() <= 14 || isBoundedString(arr[14], 1, 240)) &&
+        (arr.size() <= 15 || isBoundedString(arr[15], 1, 240)) &&
+        (arr.size() <= 16 || isBoundedString(arr[16], 1, 240)) &&
+        (arr.size() <= 17 || isBoundedString(arr[17], 1, 240)) &&
+        (arr.size() <= 18 || isBoundedString(arr[18], 1, 240)) &&
+        (arr.size() <= 19 || isBoundedString(arr[19], 1, 240));
     }
 
     // ---------- Entity Validation Blueprints (synchronized with firebase-blueprint.json) ----------
@@ -66,20 +180,26 @@ service cloud.firestore {
           'offerActive', 'showOutOfStock', 'lowStockAt', 'version', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'shopName', 'shortName', 'tagline', 'phone', 'whatsapp',
+          'shopName', 'shortName', 'brandSubtitle', 'firmName', 'gstin',
+          'tagline', 'phone', 'servicePhone', 'whatsapp', 'whatsappCatalog',
           'address', 'mapQuery', 'timing', 'instagram',
           'heroKicker', 'heroTitle', 'heroSub', 'offerText',
           'offerActive', 'showOutOfStock', 'lowStockAt', 'version', 'updatedAt'
         ]) &&
         isBoundedString(data.shopName, 1, 120) &&
         isBoundedString(data.shortName, 1, 80) &&
+        isOptionalBoundedString(data, 'brandSubtitle', 120, '^.*$') &&
+        isOptionalBoundedString(data, 'firmName', 120, '^.*$') &&
+        isOptionalBoundedString(data, 'gstin', 24, '^[A-Z0-9]{0,24}$') &&
         isBoundedString(data.tagline, 0, 200) &&
         isBoundedString(data.phone, 0, 32) &&
+        isOptionalBoundedString(data, 'servicePhone', 32, '^.*$') &&
         isBoundedString(data.whatsapp, 0, 24) && data.whatsapp.matches('^[0-9]{0,24}$') &&
+        isOptionalBoundedString(data, 'whatsappCatalog', 240, '^(|https://wa\\.me/[^\\s<>"\'`]+)$') &&
         isBoundedString(data.address, 0, 200) &&
         isBoundedString(data.mapQuery, 0, 200) &&
         isBoundedString(data.timing, 0, 160) &&
-        isBoundedString(data.instagram, 0, 240) &&
+        isBoundedString(data.instagram, 0, 240) && data.instagram.matches('^(|https://[^\\s<>"\'`]+)$') &&
         isBoundedString(data.heroKicker, 0, 120) &&
         isBoundedString(data.heroTitle, 0, 160) &&
         isBoundedString(data.heroSub, 0, 400) &&
@@ -108,24 +228,28 @@ service cloud.firestore {
           'tags', 'highlights', 'specs', 'desc', 'images', 'createdAt', 'updatedAt'
         ]) &&
         data.keys().hasOnly([
-          'id', 'name', 'brand', 'category', 'mrp', 'price', 'stock',
-          'tags', 'highlights', 'specs', 'desc', 'ram', 'ssd', 'images', 'createdAt', 'updatedAt'
+          'id', 'sku', 'name', 'brand', 'category', 'mrp', 'price', 'stock',
+          'tags', 'highlights', 'specs', 'desc', 'ram', 'ssd', 'images',
+          'rev', 'importBatchId', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.id == productId &&
+        isOptionalBoundedString(data, 'sku', 64, '^[a-zA-Z0-9._/\\-]*$') &&
         isBoundedString(data.name, 1, 160) &&
         isBoundedString(data.brand, 0, 80) &&
         isBoundedString(data.category, 1, 64) && data.category.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.mrp is number && data.mrp >= 0 && data.mrp <= 10000000 &&
         data.price is number && data.price >= 0 && data.price <= 10000000 &&
         data.stock is number && data.stock >= 0 && data.stock <= 100000 &&
-        isStringList(data.tags, 10, 32) &&
-        isStringList(data.highlights, 15, 120) &&
+        isSafeTagList(data.tags) &&
+        isSafeHighlightList(data.highlights) &&
         data.specs is map && data.specs.size() <= 40 &&
         isBoundedString(data.desc, 0, 2000) &&
         isOptionalNumber(data, 'ram', 0, 4096) &&
         isOptionalNumber(data, 'ssd', 0, 65536) &&
-        isStringList(data.images, 10, 500) &&
+        isSafeImageList(data.images) &&
+        isOptionalInt(data, 'rev', 0, 1000000000) &&
+        isOptionalBoundedString(data, 'importBatchId', 64, '^[a-zA-Z0-9_\\-]*$') &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp && data.updatedAt == request.time;
     }
@@ -165,6 +289,33 @@ service cloud.firestore {
         data.createdAt is timestamp;
     }
 
+    function isValidImportLog(data, logId) {
+      return data.keys().hasAll([
+          'id', 'fileName', 'format', 'totalRows', 'createdCount',
+          'updatedCount', 'skippedCount', 'failedCount', 'imagesUploaded',
+          'adminEmail', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'id', 'fileName', 'format', 'totalRows', 'createdCount',
+          'updatedCount', 'skippedCount', 'failedCount', 'imagesUploaded',
+          'errorsSample', 'adminEmail', 'createdAt'
+        ]) &&
+        isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == logId &&
+        isBoundedString(data.fileName, 1, 160) &&
+        data.format in ['csv', 'xlsx', 'xls', 'zip', 'json'] &&
+        data.totalRows is int && data.totalRows >= 0 && data.totalRows <= 50000 &&
+        data.createdCount is int && data.createdCount >= 0 && data.createdCount <= 50000 &&
+        data.updatedCount is int && data.updatedCount >= 0 && data.updatedCount <= 50000 &&
+        data.skippedCount is int && data.skippedCount >= 0 && data.skippedCount <= 50000 &&
+        data.failedCount is int && data.failedCount >= 0 && data.failedCount <= 50000 &&
+        data.imagesUploaded is int && data.imagesUploaded >= 0 && data.imagesUploaded <= 50000 &&
+        (!('errorsSample' in data) || isSafeErrorSampleList(data.errorsSample)) &&
+        isBoundedString(data.adminEmail, 3, 200) &&
+        data.adminEmail == request.auth.token.email &&
+        data.createdAt is timestamp && data.createdAt == request.time;
+    }
+
     // ---------- /storeConfig/{configId} ----------
     match /storeConfig/{configId} {
       allow get: if isValidId(configId) && configId == 'public';
@@ -177,7 +328,8 @@ service cloud.firestore {
         isValidId(configId) && configId == 'public' &&
         isValidStoreConfig(incoming()) &&
         incoming().diff(existing()).affectedKeys().hasOnly([
-          'shopName', 'shortName', 'tagline', 'phone', 'whatsapp',
+          'shopName', 'shortName', 'brandSubtitle', 'firmName', 'gstin',
+          'tagline', 'phone', 'servicePhone', 'whatsapp', 'whatsappCatalog',
           'address', 'mapQuery', 'timing', 'instagram',
           'heroKicker', 'heroTitle', 'heroSub', 'offerText',
           'offerActive', 'showOutOfStock', 'lowStockAt', 'version', 'updatedAt'
@@ -189,7 +341,7 @@ service cloud.firestore {
     // ---------- /categories/{categoryId} ----------
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId);
-      allow list: if resource.data.id is string;
+      allow list: if request.query.limit != null && request.query.limit <= 200;
       allow create: if isVerifiedUser() &&
         isValidId(categoryId) &&
         isValidCategory(incoming(), categoryId) &&
@@ -206,7 +358,7 @@ service cloud.firestore {
     // ---------- /products/{productId} ----------
     match /products/{productId} {
       allow get: if isValidId(productId);
-      allow list: if resource.data.id is string;
+      allow list: if request.query.limit != null && request.query.limit <= 200;
       allow create: if isVerifiedUser() &&
         isValidId(productId) &&
         isValidProduct(incoming(), productId) &&
@@ -219,12 +371,13 @@ service cloud.firestore {
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
         (
-          // Action: Quick stock update
-          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'updatedAt']) ||
-          // Action: Full admin product edit
+          // Action: Atomic transactional stock update
+          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'rev', 'updatedAt']) ||
+          // Action: Individual manual edit or bulk non-destructive upsert
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'brand', 'category', 'mrp', 'price', 'stock',
-            'tags', 'highlights', 'specs', 'desc', 'ram', 'ssd', 'images', 'updatedAt'
+            'sku', 'name', 'brand', 'category', 'mrp', 'price', 'stock',
+            'tags', 'highlights', 'specs', 'desc', 'ram', 'ssd', 'images',
+            'rev', 'importBatchId', 'updatedAt'
           ])
         ) &&
         isAdmin() &&
@@ -235,7 +388,7 @@ service cloud.firestore {
     // ---------- /services/{serviceId} ----------
     match /services/{serviceId} {
       allow get: if isValidId(serviceId);
-      allow list: if resource.data.id is string;
+      allow list: if request.query.limit != null && request.query.limit <= 200;
       allow create: if isVerifiedUser() &&
         isValidId(serviceId) &&
         isValidService(incoming(), serviceId) &&
@@ -252,7 +405,7 @@ service cloud.firestore {
     // ---------- /reviews/{reviewId} ----------
     match /reviews/{reviewId} {
       allow get: if isValidId(reviewId);
-      allow list: if resource.data.id is string;
+      allow list: if request.query.limit != null && request.query.limit <= 200;
       allow create: if isVerifiedUser() &&
         isValidId(reviewId) &&
         isValidReview(incoming(), reviewId) &&
@@ -268,10 +421,20 @@ service cloud.firestore {
       allow delete: if isVerifiedUser() && isValidId(reviewId) && isAdmin();
     }
 
+    // ---------- /importLogs/{logId} (Admin-Only Immutable Bulk Import Audit Trail) ----------
+    match /importLogs/{logId} {
+      allow get: if isAdmin() && isValidId(logId);
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 200;
+      allow create: if isAdmin() &&
+        isValidId(logId) &&
+        isValidImportLog(incoming(), logId);
+      allow update, delete: if false;
+    }
+
     // ---------- /admins/{userId} (Private RBAC Registry) ----------
     match /admins/{userId} {
       allow get: if isVerifiedUser() && isValidId(userId) && (request.auth.uid == userId || isAdmin());
-      allow list: if isAdmin() && resource.data.role == 'admin';
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 200;
       allow create: if isVerifiedUser() &&
         isValidId(userId) &&
         isValidAdminUser(incoming(), userId) &&

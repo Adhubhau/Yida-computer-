@@ -1,661 +1,665 @@
 {
- "version": 1,
- "settings": {
-  "shopName": "YIDA Computers",
-  "shortName": "YIDA Computers",
-  "tagline": "Laptops · Desktops · Gaming · Refurbished · Service",
-  "phone": "+91 93076 43461",
-  "whatsapp": "919307643461",
-  "email": "adhwaryurajvaidya247@gmail.com",
-  "address": "Akola, Maharashtra",
-  "mapQuery": "Akola, Maharashtra",
-  "timing": "Mon–Sat: 10:00 AM – 8:30 PM · Sunday: 11:00 AM – 2:00 PM",
-  "instagram": "https://www.instagram.com/ab_studio_and_advartise/",
-  "heroKicker": "Akola’s complete computer store",
-  "heroTitle": "Power up with the right machine.",
-  "heroSub": "Laptops, desktops, gaming PCs, refurbished systems and expert repairs. Genuine products, honest prices, and same-day service in Akola.",
-  "offerText": "Diwali Tech Fest: up to 30% off on laptops + free laptop bag & antivirus. Free SSD installation this week!",
-  "offerActive": true,
-  "showOutOfStock": true,
-  "lowStockAt": 3
- },
- "categories": [
-  {
-   "id": "laptops",
-   "name": "Laptops",
-   "icon": "laptop"
+  "version": 1,
+  "settings": {
+    "shopName": "Yida Computers",
+    "shortName": "Yida Computers",
+    "brandSubtitle": "Yida · By Intus Infotech",
+    "firmName": "Intus Infotech",
+    "gstin": "27ADEPW8378E1ZY",
+    "tagline": "Yida · By Intus Infotech · Laptops, Desktops, Gaming & Repairs",
+    "phone": "9921949444",
+    "servicePhone": "9607949444",
+    "whatsapp": "919921949444",
+    "whatsappCatalog": "https://wa.me/c/919921949444",
+    "address": "",
+    "mapQuery": "",
+    "timing": "",
+    "instagram": "",
+    "heroKicker": "Yida · By Intus Infotech",
+    "heroTitle": "Power up with the right machine.",
+    "heroSub": "Laptops, desktops, gaming PCs, refurbished systems and expert computer repairs. Genuine products, honest guidance, and dedicated Sales & Service support.",
+    "offerText": "Official WhatsApp Catalog: Browse live stock and enquire directly with Yida Computers Sales.",
+    "offerActive": true,
+    "showOutOfStock": true,
+    "lowStockAt": 3
   },
-  {
-   "id": "desktops",
-   "name": "Desktops",
-   "icon": "desktop"
-  },
-  {
-   "id": "gaming",
-   "name": "Gaming",
-   "icon": "gamepad"
-  },
-  {
-   "id": "refurbished",
-   "name": "Refurbished",
-   "icon": "recycle"
-  }
- ],
- "products": [
-  {
-   "id": "p01",
-   "name": "HP 15s Laptop (Ryzen 5 5500U)",
-   "brand": "HP",
-   "category": "laptops",
-   "mrp": 58999,
-   "price": 44990,
-   "stock": 7,
-   "tags": [
-    "featured"
-   ],
-   "specs": {
-    "Processor": "AMD Ryzen 5 5500U (6 cores, up to 4.0 GHz)",
-    "RAM": "16 GB DDR4",
-    "Storage": "512 GB NVMe SSD",
-    "Display": "15.6\" FHD (1920×1080) anti-glare",
-    "Graphics": "AMD Radeon integrated",
-    "OS": "Windows 11 Home + MS Office H&S 2021",
-    "Weight": "1.69 kg",
-    "Warranty": "1 year HP onsite"
-   },
-   "highlights": [
-    "Ryzen 5",
-    "16GB RAM",
-    "512GB SSD",
-    "15.6\" FHD"
-   ],
-   "desc": "All-rounder for college, office and online classes. Fast boot, full HD screen and genuine Windows + Office.",
-   "ram": 16,
-   "ssd": 512,
-   "images": [
-    "img/p/p01-1.webp",
-    "img/p/p01-2.webp",
-    "img/p/p01-3.webp"
-   ],
-   "createdAt": 1790574294636
-  },
-  {
-   "id": "p02",
-   "name": "Lenovo IdeaPad Slim 3 (Core i5 12th Gen)",
-   "brand": "Lenovo",
-   "category": "laptops",
-   "mrp": 72890,
-   "price": 52990,
-   "stock": 4,
-   "tags": [
-    "hot"
-   ],
-   "specs": {
-    "Processor": "Intel Core i5-12450H (8 cores, up to 4.4 GHz)",
-    "RAM": "16 GB DDR5",
-    "Storage": "512 GB NVMe SSD",
-    "Display": "15.6\" FHD IPS, 300 nits",
-    "Graphics": "Intel UHD",
-    "OS": "Windows 11 Home + Office 2021",
-    "Weight": "1.62 kg",
-    "Warranty": "1 year Lenovo"
-   },
-   "highlights": [
-    "Core i5 H",
-    "16GB DDR5",
-    "512GB SSD",
-    "IPS FHD"
-   ],
-   "desc": "H-series power in a slim body. Great for coding, Tally, Excel and light editing.",
-   "ram": 16,
-   "ssd": 512,
-   "images": [
-    "img/p/p02-1.webp",
-    "img/p/p02-2.webp",
-    "img/p/p02-3.webp"
-   ],
-   "createdAt": 1790660694636
-  },
-  {
-   "id": "p03",
-   "name": "Dell Inspiron 3530 (Core i3 13th Gen)",
-   "brand": "Dell",
-   "category": "laptops",
-   "mrp": 49999,
-   "price": 38490,
-   "stock": 9,
-   "tags": [],
-   "specs": {
-    "Processor": "Intel Core i3-1305U (13th Gen)",
-    "RAM": "8 GB DDR4 (upgradable to 16 GB)",
-    "Storage": "512 GB SSD",
-    "Display": "15.6\" FHD 120Hz",
-    "OS": "Windows 11 Home + Office 2021",
-    "Weight": "1.65 kg",
-    "Warranty": "1 year Dell"
-   },
-   "highlights": [
-    "Core i3 13th",
-    "8GB RAM",
-    "512GB SSD",
-    "120Hz"
-   ],
-   "desc": "Reliable everyday laptop for students and home use, with a smooth 120Hz screen.",
-   "ram": 8,
-   "ssd": 512,
-   "images": [
-    "img/p/p03-1.webp",
-    "img/p/p03-2.webp",
-    "img/p/p03-3.webp"
-   ],
-   "createdAt": 1790747094636
-  },
-  {
-   "id": "p04",
-   "name": "ASUS Vivobook 15 (Core i5 13th Gen)",
-   "brand": "ASUS",
-   "category": "laptops",
-   "mrp": 70990,
-   "price": 54990,
-   "stock": 2,
-   "tags": [
-    "new"
-   ],
-   "specs": {
-    "Processor": "Intel Core i5-1335U (10 cores)",
-    "RAM": "16 GB",
-    "Storage": "512 GB NVMe SSD",
-    "Display": "15.6\" FHD, 82% screen-to-body",
-    "Keyboard": "Backlit chiclet",
-    "OS": "Windows 11 + Office 2021",
-    "Weight": "1.7 kg",
-    "Warranty": "1 year ASUS"
-   },
-   "highlights": [
-    "Core i5",
-    "16GB RAM",
-    "512GB SSD",
-    "Backlit KB"
-   ],
-   "desc": "Thin and light with a backlit keyboard and fingerprint login.",
-   "ram": 16,
-   "ssd": 512,
-   "images": [
-    "img/p/p04-1.webp",
-    "img/p/p04-2.webp",
-    "img/p/p04-3.webp"
-   ],
-   "createdAt": 1790833494636
-  },
-  {
-   "id": "p05",
-   "name": "Apple MacBook Air M2 13.6\"",
-   "brand": "Apple",
-   "category": "laptops",
-   "mrp": 99900,
-   "price": 79990,
-   "stock": 3,
-   "tags": [
-    "featured"
-   ],
-   "specs": {
-    "Chip": "Apple M2 (8-core CPU, 8-core GPU)",
-    "RAM": "8 GB unified memory",
-    "Storage": "256 GB SSD",
-    "Display": "13.6\" Liquid Retina, 500 nits",
-    "Battery": "Up to 18 hours",
-    "Weight": "1.24 kg",
-    "Warranty": "1 year Apple"
-   },
-   "highlights": [
-    "M2 chip",
-    "8GB",
-    "256GB SSD",
-    "18h battery"
-   ],
-   "desc": "Fanless, silent and super light. All-day battery for creators and professionals.",
-   "ram": 8,
-   "ssd": 256,
-   "images": [
-    "img/p/p05-1.webp",
-    "img/p/p05-2.webp",
-    "img/p/p05-3.webp"
-   ],
-   "createdAt": 1790919894636
-  },
-  {
-   "id": "p06",
-   "name": "Acer Aspire Lite (Ryzen 5 5625U)",
-   "brand": "Acer",
-   "category": "laptops",
-   "mrp": 49999,
-   "price": 32990,
-   "stock": 0,
-   "tags": [],
-   "specs": {
-    "Processor": "AMD Ryzen 5 5625U",
-    "RAM": "8 GB DDR4",
-    "Storage": "512 GB SSD",
-    "Display": "15.6\" FHD",
-    "OS": "Windows 11 Home",
-    "Weight": "1.59 kg",
-    "Warranty": "1 year Acer"
-   },
-   "highlights": [
-    "Ryzen 5",
-    "8GB RAM",
-    "512GB SSD",
-    "Metal body"
-   ],
-   "desc": "Best value laptop under ₹35,000 with a metal finish.",
-   "ram": 8,
-   "ssd": 512,
-   "images": [
-    "img/p/p06-1.webp",
-    "img/p/p06-2.webp"
-   ],
-   "createdAt": 1791006294636
-  },
-  {
-   "id": "p07",
-   "name": "ASUS TUF Gaming F15 (i7 + RTX 4060)",
-   "brand": "ASUS",
-   "category": "gaming",
-   "mrp": 129990,
-   "price": 99990,
-   "stock": 3,
-   "tags": [
-    "featured",
-    "hot"
-   ],
-   "specs": {
-    "Processor": "Intel Core i7-13620H (10 cores)",
-    "GPU": "NVIDIA GeForce RTX 4060 8 GB",
-    "RAM": "16 GB DDR5",
-    "Storage": "1 TB NVMe SSD",
-    "Display": "15.6\" FHD 144Hz",
-    "Build": "MIL-STD-810H tested",
-    "Warranty": "1 year ASUS"
-   },
-   "highlights": [
-    "i7 13th",
-    "RTX 4060",
-    "16GB DDR5",
-    "144Hz"
-   ],
-   "desc": "Plays GTA V, Valorant and BGMI emulator at high settings. Also great for video editing.",
-   "ram": 16,
-   "ssd": 1024,
-   "images": [
-    "img/p/p07-1.webp",
-    "img/p/p07-2.webp",
-    "img/p/p07-3.webp"
-   ],
-   "createdAt": 1791092694636
-  },
-  {
-   "id": "p08",
-   "name": "Lenovo LOQ Gaming (i5 + RTX 3050)",
-   "brand": "Lenovo",
-   "category": "gaming",
-   "mrp": 92890,
-   "price": 69990,
-   "stock": 5,
-   "tags": [
-    "new"
-   ],
-   "specs": {
-    "Processor": "Intel Core i5-12450HX",
-    "GPU": "NVIDIA RTX 3050 6 GB",
-    "RAM": "16 GB DDR5",
-    "Storage": "512 GB SSD",
-    "Display": "15.6\" FHD 144Hz",
-    "Warranty": "1 year Lenovo"
-   },
-   "highlights": [
-    "i5 HX",
-    "RTX 3050",
-    "16GB",
-    "144Hz"
-   ],
-   "desc": "Entry gaming laptop with serious cooling and a 144Hz display.",
-   "ram": 16,
-   "ssd": 512,
-   "images": [
-    "img/p/p08-1.webp",
-    "img/p/p08-2.webp"
-   ],
-   "createdAt": 1791179094636
-  },
-  {
-   "id": "p09",
-   "name": "YIDA Custom Gaming PC (Ryzen 5 7600 + RTX 4060)",
-   "brand": "YIDA Custom",
-   "category": "gaming",
-   "mrp": 105000,
-   "price": 89999,
-   "stock": 2,
-   "tags": [
-    "featured",
-    "hot"
-   ],
-   "specs": {
-    "Processor": "AMD Ryzen 5 7600 (6C/12T)",
-    "GPU": "RTX 4060 8 GB",
-    "RAM": "16 GB DDR5 5600 (2×8)",
-    "Storage": "1 TB Gen4 NVMe",
-    "Motherboard": "B650 chipset",
-    "PSU": "650W 80+ Bronze",
-    "Cabinet": "ARGB glass, 4 fans",
-    "Warranty": "3 years on parts (brand) + 1 year service"
-   },
-   "highlights": [
-    "Ryzen 5 7600",
-    "RTX 4060",
-    "16GB DDR5",
-    "1TB NVMe"
-   ],
-   "desc": "Built and tested in our Akola workshop. 1080p ultra and 1440p high gaming, stream ready.",
-   "ram": 16,
-   "ssd": 1024,
-   "images": [
-    "img/p/p09-1.webp",
-    "img/p/p09-2.webp",
-    "img/p/p09-3.webp"
-   ],
-   "createdAt": 1791265494636
-  },
-  {
-   "id": "p10",
-   "name": "YIDA Creator PC (i7-14700 + RTX 4070)",
-   "brand": "YIDA Custom",
-   "category": "gaming",
-   "mrp": 175000,
-   "price": 154999,
-   "stock": 1,
-   "tags": [
-    "new"
-   ],
-   "specs": {
-    "Processor": "Intel Core i7-14700 (20 cores)",
-    "GPU": "RTX 4070 Super 12 GB",
-    "RAM": "32 GB DDR5",
-    "Storage": "2 TB Gen4 NVMe",
-    "Cooling": "360mm ARGB liquid cooler",
-    "PSU": "750W 80+ Gold",
-    "Warranty": "3 years on parts + 1 year service"
-   },
-   "highlights": [
-    "i7-14700",
-    "RTX 4070S",
-    "32GB DDR5",
-    "2TB NVMe"
-   ],
-   "desc": "Workstation for 4K editing, 3D and streaming. Built to order in 2 days.",
-   "ram": 32,
-   "ssd": 2048,
-   "images": [
-    "img/p/p10-1.webp",
-    "img/p/p10-2.webp",
-    "img/p/p10-3.webp"
-   ],
-   "createdAt": 1791351894636
-  },
-  {
-   "id": "p11",
-   "name": "Office Desktop Combo (i5-12400 + 22\" Monitor)",
-   "brand": "YIDA Custom",
-   "category": "desktops",
-   "mrp": 52000,
-   "price": 41999,
-   "stock": 8,
-   "tags": [
-    "hot"
-   ],
-   "specs": {
-    "Processor": "Intel Core i5-12400 (6C/12T)",
-    "RAM": "16 GB DDR4",
-    "Storage": "512 GB NVMe SSD",
-    "Monitor": "22\" FHD IPS",
-    "Includes": "Keyboard, mouse, Wi-Fi adapter",
-    "OS": "Windows 11 Pro (installed)",
-    "Warranty": "3 years on parts"
-   },
-   "highlights": [
-    "i5 12th",
-    "16GB RAM",
-    "512GB SSD",
-    "22\" IPS"
-   ],
-   "desc": "Complete office setup, ready to plug in. Ideal for shops, CA offices and schools.",
-   "ram": 16,
-   "ssd": 512,
-   "images": [
-    "img/p/p11-1.webp",
-    "img/p/p11-2.webp"
-   ],
-   "createdAt": 1791438294636
-  },
-  {
-   "id": "p12",
-   "name": "HP All-in-One 24 (Core i5)",
-   "brand": "HP",
-   "category": "desktops",
-   "mrp": 79999,
-   "price": 62990,
-   "stock": 3,
-   "tags": [],
-   "specs": {
-    "Processor": "Intel Core i5-1335U",
-    "RAM": "16 GB",
-    "Storage": "512 GB SSD",
-    "Display": "23.8\" FHD IPS, three-side micro-edge",
-    "Camera": "5MP privacy camera",
-    "OS": "Windows 11 + Office",
-    "Warranty": "1 year HP"
-   },
-   "highlights": [
-    "Core i5",
-    "16GB",
-    "512GB SSD",
-    "24\" FHD"
-   ],
-   "desc": "Clutter-free desk with everything built into the display. Wireless keyboard and mouse included.",
-   "ram": 16,
-   "ssd": 512,
-   "images": [
-    "img/p/p12-1.webp",
-    "img/p/p12-2.webp"
-   ],
-   "createdAt": 1791524694636
-  },
-  {
-   "id": "p13",
-   "name": "Mini PC (Core i5 11th Gen)",
-   "brand": "YIDA Custom",
-   "category": "desktops",
-   "mrp": 32000,
-   "price": 24999,
-   "stock": 6,
-   "tags": [
-    "new"
-   ],
-   "specs": {
-    "Processor": "Intel Core i5-1135G7",
-    "RAM": "16 GB DDR4",
-    "Storage": "512 GB SSD",
-    "Ports": "2× HDMI, 4× USB, LAN, Wi-Fi 6",
-    "Size": "Fits in your palm (VESA mount)",
-    "OS": "Windows 11 Pro",
-    "Warranty": "1 year"
-   },
-   "highlights": [
-    "Core i5",
-    "16GB",
-    "512GB SSD",
-    "Wi-Fi 6"
-   ],
-   "desc": "Tiny, silent and power saving. Perfect for billing counters and reception desks.",
-   "ram": 16,
-   "ssd": 512,
-   "images": [
-    "img/p/p13-1.webp"
-   ],
-   "createdAt": 1791611094636
-  },
-  {
-   "id": "p27",
-   "name": "Refurbished Lenovo ThinkPad T480 (i5 8th Gen)",
-   "brand": "Lenovo",
-   "category": "refurbished",
-   "mrp": 45000,
-   "price": 18499,
-   "stock": 5,
-   "tags": [
-    "hot"
-   ],
-   "specs": {
-    "Processor": "Intel Core i5-8350U",
-    "RAM": "8 GB DDR4",
-    "Storage": "256 GB SSD",
-    "Display": "14\" FHD IPS",
-    "Condition": "Grade A, tested 40 points",
-    "Battery": "Min 3 hours (new battery option)",
-    "Warranty": "6 months YIDA warranty"
-   },
-   "highlights": [
-    "i5 8th",
-    "8GB",
-    "256GB SSD",
-    "Grade A"
-   ],
-   "desc": "Business-class laptop at budget price. Cleaned, tested and fresh Windows installed.",
-   "ram": 8,
-   "ssd": 256,
-   "images": [
-    "img/p/p27-1.webp",
-    "img/p/p27-2.webp",
-    "img/p/p27-3.webp"
-   ],
-   "createdAt": 1792820694636
-  },
-  {
-   "id": "p28",
-   "name": "Refurbished Dell Latitude 7490 (i5 8th Gen)",
-   "brand": "Dell",
-   "category": "refurbished",
-   "mrp": 55000,
-   "price": 21999,
-   "stock": 0,
-   "tags": [],
-   "specs": {
-    "Processor": "Intel Core i5-8350U",
-    "RAM": "16 GB DDR4",
-    "Storage": "512 GB SSD",
-    "Display": "14\" FHD",
-    "Condition": "Grade A",
-    "Warranty": "6 months YIDA warranty"
-   },
-   "highlights": [
-    "i5 8th",
-    "16GB",
-    "512GB SSD",
-    "Grade A"
-   ],
-   "desc": "Premium Dell business laptop, lightly used, fully tested.",
-   "ram": 16,
-   "ssd": 512,
-   "images": [
-    "img/p/p28-1.webp",
-    "img/p/p28-2.webp"
-   ],
-   "createdAt": 1792907094636
-  },
-  {
-   "id": "p29",
-   "name": "Refurbished HP EliteDesk 800 G4 (i5 8th Gen)",
-   "brand": "HP",
-   "category": "refurbished",
-   "mrp": 30000,
-   "price": 12999,
-   "stock": 6,
-   "tags": [],
-   "specs": {
-    "Processor": "Intel Core i5-8500 (6 cores)",
-    "RAM": "8 GB DDR4",
-    "Storage": "256 GB SSD",
-    "Form factor": "Small form factor",
-    "Condition": "Grade A",
-    "Warranty": "6 months YIDA warranty"
-   },
-   "highlights": [
-    "i5 8th",
-    "8GB",
-    "256GB SSD",
-    "SFF"
-   ],
-   "desc": "Budget office desktop with SSD speed. Add a monitor and you are ready.",
-   "ram": 8,
-   "ssd": 256,
-   "images": [
-    "img/p/p29-1.webp",
-    "img/p/p29-2.webp"
-   ],
-   "createdAt": 1792993494636
-  }
- ],
- "services": [
-  {
-   "id": "s1",
-   "name": "Laptop & PC Repair",
-   "desc": "Motherboard, display, keyboard, hinge, charging and overheating issues fixed by trained technicians.",
-   "price": "Checkup from ₹199",
-   "icon": "wrench"
-  },
-  {
-   "id": "s2",
-   "name": "AMC for Offices",
-   "desc": "Annual maintenance for shops, schools and offices. Regular visits, priority support and cleaning.",
-   "price": "From ₹999 / system / year",
-   "icon": "shield"
-  },
-  {
-   "id": "s3",
-   "name": "Data Recovery",
-   "desc": "Recover photos and files from dead hard disks, SSDs, pen drives and memory cards.",
-   "price": "Free diagnosis",
-   "icon": "database"
-  },
-  {
-   "id": "s4",
-   "name": "Windows & Software Install",
-   "desc": "Windows, MS Office, Tally, antivirus and drivers installed and set up properly.",
-   "price": "From ₹349",
-   "icon": "disc"
-  },
-  {
-   "id": "s6",
-   "name": "Upgrades & Speed-up",
-   "desc": "SSD and RAM upgrades, cleaning and thermal paste so an old system runs like new.",
-   "price": "Labour from ₹299",
-   "icon": "bolt"
-  }
- ],
- "reviews": [
-  {
-   "name": "Rohit P.",
-   "text": "Bought a gaming PC here. Proper cable management and they showed me benchmarks before delivery. Great service!",
-   "stars": 5
-  },
-  {
-   "name": "Sneha K.",
-   "text": "My laptop wasn’t charging and they fixed it the same day at a fair price. Very honest people.",
-   "stars": 5
-  },
-  {
-   "name": "Pooja D.",
-   "text": "Got a refurbished ThinkPad for college. It works like new and came with 6 months warranty.",
-   "stars": 4
-  }
- ]
+  "categories": [
+    {
+      "id": "laptops",
+      "name": "Laptops",
+      "icon": "laptop"
+    },
+    {
+      "id": "desktops",
+      "name": "Desktops",
+      "icon": "desktop"
+    },
+    {
+      "id": "gaming",
+      "name": "Gaming",
+      "icon": "gamepad"
+    },
+    {
+      "id": "refurbished",
+      "name": "Refurbished",
+      "icon": "recycle"
+    }
+  ],
+  "products": [
+    {
+      "id": "p01",
+      "name": "HP 15s Laptop (Ryzen 5 5500U)",
+      "brand": "HP",
+      "category": "laptops",
+      "mrp": 58999,
+      "price": 44990,
+      "stock": 7,
+      "tags": [
+        "featured"
+      ],
+      "specs": {
+        "Processor": "AMD Ryzen 5 5500U (6 cores, up to 4.0 GHz)",
+        "RAM": "16 GB DDR4",
+        "Storage": "512 GB NVMe SSD",
+        "Display": "15.6\" FHD (1920×1080) anti-glare",
+        "Graphics": "AMD Radeon integrated",
+        "OS": "Windows 11 Home + MS Office H&S 2021",
+        "Weight": "1.69 kg",
+        "Warranty": "1 year HP onsite"
+      },
+      "highlights": [
+        "Ryzen 5",
+        "16GB RAM",
+        "512GB SSD",
+        "15.6\" FHD"
+      ],
+      "desc": "All-rounder for college, office and online classes. Fast boot, full HD screen and genuine Windows + Office.",
+      "ram": 16,
+      "ssd": 512,
+      "images": [
+        "img/p/p01-1.webp",
+        "img/p/p01-2.webp",
+        "img/p/p01-3.webp"
+      ],
+      "createdAt": 1790574294636
+    },
+    {
+      "id": "p02",
+      "name": "Lenovo IdeaPad Slim 3 (Core i5 12th Gen)",
+      "brand": "Lenovo",
+      "category": "laptops",
+      "mrp": 72890,
+      "price": 52990,
+      "stock": 4,
+      "tags": [
+        "hot"
+      ],
+      "specs": {
+        "Processor": "Intel Core i5-12450H (8 cores, up to 4.4 GHz)",
+        "RAM": "16 GB DDR5",
+        "Storage": "512 GB NVMe SSD",
+        "Display": "15.6\" FHD IPS, 300 nits",
+        "Graphics": "Intel UHD",
+        "OS": "Windows 11 Home + Office 2021",
+        "Weight": "1.62 kg",
+        "Warranty": "1 year Lenovo"
+      },
+      "highlights": [
+        "Core i5 H",
+        "16GB DDR5",
+        "512GB SSD",
+        "IPS FHD"
+      ],
+      "desc": "H-series power in a slim body. Great for coding, Tally, Excel and light editing.",
+      "ram": 16,
+      "ssd": 512,
+      "images": [
+        "img/p/p02-1.webp",
+        "img/p/p02-2.webp",
+        "img/p/p02-3.webp"
+      ],
+      "createdAt": 1790660694636
+    },
+    {
+      "id": "p03",
+      "name": "Dell Inspiron 3530 (Core i3 13th Gen)",
+      "brand": "Dell",
+      "category": "laptops",
+      "mrp": 49999,
+      "price": 38490,
+      "stock": 9,
+      "tags": [],
+      "specs": {
+        "Processor": "Intel Core i3-1305U (13th Gen)",
+        "RAM": "8 GB DDR4 (upgradable to 16 GB)",
+        "Storage": "512 GB SSD",
+        "Display": "15.6\" FHD 120Hz",
+        "OS": "Windows 11 Home + Office 2021",
+        "Weight": "1.65 kg",
+        "Warranty": "1 year Dell"
+      },
+      "highlights": [
+        "Core i3 13th",
+        "8GB RAM",
+        "512GB SSD",
+        "120Hz"
+      ],
+      "desc": "Reliable everyday laptop for students and home use, with a smooth 120Hz screen.",
+      "ram": 8,
+      "ssd": 512,
+      "images": [
+        "img/p/p03-1.webp",
+        "img/p/p03-2.webp",
+        "img/p/p03-3.webp"
+      ],
+      "createdAt": 1790747094636
+    },
+    {
+      "id": "p04",
+      "name": "ASUS Vivobook 15 (Core i5 13th Gen)",
+      "brand": "ASUS",
+      "category": "laptops",
+      "mrp": 70990,
+      "price": 54990,
+      "stock": 2,
+      "tags": [
+        "new"
+      ],
+      "specs": {
+        "Processor": "Intel Core i5-1335U (10 cores)",
+        "RAM": "16 GB",
+        "Storage": "512 GB NVMe SSD",
+        "Display": "15.6\" FHD, 82% screen-to-body",
+        "Keyboard": "Backlit chiclet",
+        "OS": "Windows 11 + Office 2021",
+        "Weight": "1.7 kg",
+        "Warranty": "1 year ASUS"
+      },
+      "highlights": [
+        "Core i5",
+        "16GB RAM",
+        "512GB SSD",
+        "Backlit KB"
+      ],
+      "desc": "Thin and light with a backlit keyboard and fingerprint login.",
+      "ram": 16,
+      "ssd": 512,
+      "images": [
+        "img/p/p04-1.webp",
+        "img/p/p04-2.webp",
+        "img/p/p04-3.webp"
+      ],
+      "createdAt": 1790833494636
+    },
+    {
+      "id": "p05",
+      "name": "Apple MacBook Air M2 13.6\"",
+      "brand": "Apple",
+      "category": "laptops",
+      "mrp": 99900,
+      "price": 79990,
+      "stock": 3,
+      "tags": [
+        "featured"
+      ],
+      "specs": {
+        "Chip": "Apple M2 (8-core CPU, 8-core GPU)",
+        "RAM": "8 GB unified memory",
+        "Storage": "256 GB SSD",
+        "Display": "13.6\" Liquid Retina, 500 nits",
+        "Battery": "Up to 18 hours",
+        "Weight": "1.24 kg",
+        "Warranty": "1 year Apple"
+      },
+      "highlights": [
+        "M2 chip",
+        "8GB",
+        "256GB SSD",
+        "18h battery"
+      ],
+      "desc": "Fanless, silent and super light. All-day battery for creators and professionals.",
+      "ram": 8,
+      "ssd": 256,
+      "images": [
+        "img/p/p05-1.webp",
+        "img/p/p05-2.webp",
+        "img/p/p05-3.webp"
+      ],
+      "createdAt": 1790919894636
+    },
+    {
+      "id": "p06",
+      "name": "Acer Aspire Lite (Ryzen 5 5625U)",
+      "brand": "Acer",
+      "category": "laptops",
+      "mrp": 49999,
+      "price": 32990,
+      "stock": 0,
+      "tags": [],
+      "specs": {
+        "Processor": "AMD Ryzen 5 5625U",
+        "RAM": "8 GB DDR4",
+        "Storage": "512 GB SSD",
+        "Display": "15.6\" FHD",
+        "OS": "Windows 11 Home",
+        "Weight": "1.59 kg",
+        "Warranty": "1 year Acer"
+      },
+      "highlights": [
+        "Ryzen 5",
+        "8GB RAM",
+        "512GB SSD",
+        "Metal body"
+      ],
+      "desc": "Best value laptop under ₹35,000 with a metal finish.",
+      "ram": 8,
+      "ssd": 512,
+      "images": [
+        "img/p/p06-1.webp",
+        "img/p/p06-2.webp"
+      ],
+      "createdAt": 1791006294636
+    },
+    {
+      "id": "p07",
+      "name": "ASUS TUF Gaming F15 (i7 + RTX 4060)",
+      "brand": "ASUS",
+      "category": "gaming",
+      "mrp": 129990,
+      "price": 99990,
+      "stock": 3,
+      "tags": [
+        "featured",
+        "hot"
+      ],
+      "specs": {
+        "Processor": "Intel Core i7-13620H (10 cores)",
+        "GPU": "NVIDIA GeForce RTX 4060 8 GB",
+        "RAM": "16 GB DDR5",
+        "Storage": "1 TB NVMe SSD",
+        "Display": "15.6\" FHD 144Hz",
+        "Build": "MIL-STD-810H tested",
+        "Warranty": "1 year ASUS"
+      },
+      "highlights": [
+        "i7 13th",
+        "RTX 4060",
+        "16GB DDR5",
+        "144Hz"
+      ],
+      "desc": "Plays GTA V, Valorant and BGMI emulator at high settings. Also great for video editing.",
+      "ram": 16,
+      "ssd": 1024,
+      "images": [
+        "img/p/p07-1.webp",
+        "img/p/p07-2.webp",
+        "img/p/p07-3.webp"
+      ],
+      "createdAt": 1791092694636
+    },
+    {
+      "id": "p08",
+      "name": "Lenovo LOQ Gaming (i5 + RTX 3050)",
+      "brand": "Lenovo",
+      "category": "gaming",
+      "mrp": 92890,
+      "price": 69990,
+      "stock": 5,
+      "tags": [
+        "new"
+      ],
+      "specs": {
+        "Processor": "Intel Core i5-12450HX",
+        "GPU": "NVIDIA RTX 3050 6 GB",
+        "RAM": "16 GB DDR5",
+        "Storage": "512 GB SSD",
+        "Display": "15.6\" FHD 144Hz",
+        "Warranty": "1 year Lenovo"
+      },
+      "highlights": [
+        "i5 HX",
+        "RTX 3050",
+        "16GB",
+        "144Hz"
+      ],
+      "desc": "Entry gaming laptop with serious cooling and a 144Hz display.",
+      "ram": 16,
+      "ssd": 512,
+      "images": [
+        "img/p/p08-1.webp",
+        "img/p/p08-2.webp"
+      ],
+      "createdAt": 1791179094636
+    },
+    {
+      "id": "p09",
+      "name": "YIDA Custom Gaming PC (Ryzen 5 7600 + RTX 4060)",
+      "brand": "YIDA Custom",
+      "category": "gaming",
+      "mrp": 105000,
+      "price": 89999,
+      "stock": 2,
+      "tags": [
+        "featured",
+        "hot"
+      ],
+      "specs": {
+        "Processor": "AMD Ryzen 5 7600 (6C/12T)",
+        "GPU": "RTX 4060 8 GB",
+        "RAM": "16 GB DDR5 5600 (2×8)",
+        "Storage": "1 TB Gen4 NVMe",
+        "Motherboard": "B650 chipset",
+        "PSU": "650W 80+ Bronze",
+        "Cabinet": "ARGB glass, 4 fans",
+        "Warranty": "3 years on parts (brand) + 1 year service"
+      },
+      "highlights": [
+        "Ryzen 5 7600",
+        "RTX 4060",
+        "16GB DDR5",
+        "1TB NVMe"
+      ],
+      "desc": "Built and tested in our Akola workshop. 1080p ultra and 1440p high gaming, stream ready.",
+      "ram": 16,
+      "ssd": 1024,
+      "images": [
+        "img/p/p09-1.webp",
+        "img/p/p09-2.webp",
+        "img/p/p09-3.webp"
+      ],
+      "createdAt": 1791265494636
+    },
+    {
+      "id": "p10",
+      "name": "YIDA Creator PC (i7-14700 + RTX 4070)",
+      "brand": "YIDA Custom",
+      "category": "gaming",
+      "mrp": 175000,
+      "price": 154999,
+      "stock": 1,
+      "tags": [
+        "new"
+      ],
+      "specs": {
+        "Processor": "Intel Core i7-14700 (20 cores)",
+        "GPU": "RTX 4070 Super 12 GB",
+        "RAM": "32 GB DDR5",
+        "Storage": "2 TB Gen4 NVMe",
+        "Cooling": "360mm ARGB liquid cooler",
+        "PSU": "750W 80+ Gold",
+        "Warranty": "3 years on parts + 1 year service"
+      },
+      "highlights": [
+        "i7-14700",
+        "RTX 4070S",
+        "32GB DDR5",
+        "2TB NVMe"
+      ],
+      "desc": "Workstation for 4K editing, 3D and streaming. Built to order in 2 days.",
+      "ram": 32,
+      "ssd": 2048,
+      "images": [
+        "img/p/p10-1.webp",
+        "img/p/p10-2.webp",
+        "img/p/p10-3.webp"
+      ],
+      "createdAt": 1791351894636
+    },
+    {
+      "id": "p11",
+      "name": "Office Desktop Combo (i5-12400 + 22\" Monitor)",
+      "brand": "YIDA Custom",
+      "category": "desktops",
+      "mrp": 52000,
+      "price": 41999,
+      "stock": 8,
+      "tags": [
+        "hot"
+      ],
+      "specs": {
+        "Processor": "Intel Core i5-12400 (6C/12T)",
+        "RAM": "16 GB DDR4",
+        "Storage": "512 GB NVMe SSD",
+        "Monitor": "22\" FHD IPS",
+        "Includes": "Keyboard, mouse, Wi-Fi adapter",
+        "OS": "Windows 11 Pro (installed)",
+        "Warranty": "3 years on parts"
+      },
+      "highlights": [
+        "i5 12th",
+        "16GB RAM",
+        "512GB SSD",
+        "22\" IPS"
+      ],
+      "desc": "Complete office setup, ready to plug in. Ideal for shops, CA offices and schools.",
+      "ram": 16,
+      "ssd": 512,
+      "images": [
+        "img/p/p11-1.webp",
+        "img/p/p11-2.webp"
+      ],
+      "createdAt": 1791438294636
+    },
+    {
+      "id": "p12",
+      "name": "HP All-in-One 24 (Core i5)",
+      "brand": "HP",
+      "category": "desktops",
+      "mrp": 79999,
+      "price": 62990,
+      "stock": 3,
+      "tags": [],
+      "specs": {
+        "Processor": "Intel Core i5-1335U",
+        "RAM": "16 GB",
+        "Storage": "512 GB SSD",
+        "Display": "23.8\" FHD IPS, three-side micro-edge",
+        "Camera": "5MP privacy camera",
+        "OS": "Windows 11 + Office",
+        "Warranty": "1 year HP"
+      },
+      "highlights": [
+        "Core i5",
+        "16GB",
+        "512GB SSD",
+        "24\" FHD"
+      ],
+      "desc": "Clutter-free desk with everything built into the display. Wireless keyboard and mouse included.",
+      "ram": 16,
+      "ssd": 512,
+      "images": [
+        "img/p/p12-1.webp",
+        "img/p/p12-2.webp"
+      ],
+      "createdAt": 1791524694636
+    },
+    {
+      "id": "p13",
+      "name": "Mini PC (Core i5 11th Gen)",
+      "brand": "YIDA Custom",
+      "category": "desktops",
+      "mrp": 32000,
+      "price": 24999,
+      "stock": 6,
+      "tags": [
+        "new"
+      ],
+      "specs": {
+        "Processor": "Intel Core i5-1135G7",
+        "RAM": "16 GB DDR4",
+        "Storage": "512 GB SSD",
+        "Ports": "2× HDMI, 4× USB, LAN, Wi-Fi 6",
+        "Size": "Fits in your palm (VESA mount)",
+        "OS": "Windows 11 Pro",
+        "Warranty": "1 year"
+      },
+      "highlights": [
+        "Core i5",
+        "16GB",
+        "512GB SSD",
+        "Wi-Fi 6"
+      ],
+      "desc": "Tiny, silent and power saving. Perfect for billing counters and reception desks.",
+      "ram": 16,
+      "ssd": 512,
+      "images": [
+        "img/p/p13-1.webp"
+      ],
+      "createdAt": 1791611094636
+    },
+    {
+      "id": "p27",
+      "name": "Refurbished Lenovo ThinkPad T480 (i5 8th Gen)",
+      "brand": "Lenovo",
+      "category": "refurbished",
+      "mrp": 45000,
+      "price": 18499,
+      "stock": 5,
+      "tags": [
+        "hot"
+      ],
+      "specs": {
+        "Processor": "Intel Core i5-8350U",
+        "RAM": "8 GB DDR4",
+        "Storage": "256 GB SSD",
+        "Display": "14\" FHD IPS",
+        "Condition": "Grade A, tested 40 points",
+        "Battery": "Min 3 hours (new battery option)",
+        "Warranty": "6 months YIDA warranty"
+      },
+      "highlights": [
+        "i5 8th",
+        "8GB",
+        "256GB SSD",
+        "Grade A"
+      ],
+      "desc": "Business-class laptop at budget price. Cleaned, tested and fresh Windows installed.",
+      "ram": 8,
+      "ssd": 256,
+      "images": [
+        "img/p/p27-1.webp",
+        "img/p/p27-2.webp",
+        "img/p/p27-3.webp"
+      ],
+      "createdAt": 1792820694636
+    },
+    {
+      "id": "p28",
+      "name": "Refurbished Dell Latitude 7490 (i5 8th Gen)",
+      "brand": "Dell",
+      "category": "refurbished",
+      "mrp": 55000,
+      "price": 21999,
+      "stock": 0,
+      "tags": [],
+      "specs": {
+        "Processor": "Intel Core i5-8350U",
+        "RAM": "16 GB DDR4",
+        "Storage": "512 GB SSD",
+        "Display": "14\" FHD",
+        "Condition": "Grade A",
+        "Warranty": "6 months YIDA warranty"
+      },
+      "highlights": [
+        "i5 8th",
+        "16GB",
+        "512GB SSD",
+        "Grade A"
+      ],
+      "desc": "Premium Dell business laptop, lightly used, fully tested.",
+      "ram": 16,
+      "ssd": 512,
+      "images": [
+        "img/p/p28-1.webp",
+        "img/p/p28-2.webp"
+      ],
+      "createdAt": 1792907094636
+    },
+    {
+      "id": "p29",
+      "name": "Refurbished HP EliteDesk 800 G4 (i5 8th Gen)",
+      "brand": "HP",
+      "category": "refurbished",
+      "mrp": 30000,
+      "price": 12999,
+      "stock": 6,
+      "tags": [],
+      "specs": {
+        "Processor": "Intel Core i5-8500 (6 cores)",
+        "RAM": "8 GB DDR4",
+        "Storage": "256 GB SSD",
+        "Form factor": "Small form factor",
+        "Condition": "Grade A",
+        "Warranty": "6 months YIDA warranty"
+      },
+      "highlights": [
+        "i5 8th",
+        "8GB",
+        "256GB SSD",
+        "SFF"
+      ],
+      "desc": "Budget office desktop with SSD speed. Add a monitor and you are ready.",
+      "ram": 8,
+      "ssd": 256,
+      "images": [
+        "img/p/p29-1.webp",
+        "img/p/p29-2.webp"
+      ],
+      "createdAt": 1792993494636
+    }
+  ],
+  "services": [
+    {
+      "id": "s1",
+      "name": "Laptop & PC Repair",
+      "desc": "Motherboard, display, keyboard, hinge, charging and overheating issues fixed by trained technicians.",
+      "price": "Checkup from ₹199",
+      "icon": "wrench"
+    },
+    {
+      "id": "s2",
+      "name": "AMC for Offices",
+      "desc": "Annual maintenance for shops, schools and offices. Regular visits, priority support and cleaning.",
+      "price": "From ₹999 / system / year",
+      "icon": "shield"
+    },
+    {
+      "id": "s3",
+      "name": "Data Recovery",
+      "desc": "Recover photos and files from dead hard disks, SSDs, pen drives and memory cards.",
+      "price": "Free diagnosis",
+      "icon": "database"
+    },
+    {
+      "id": "s4",
+      "name": "Windows & Software Install",
+      "desc": "Windows, MS Office, Tally, antivirus and drivers installed and set up properly.",
+      "price": "From ₹349",
+      "icon": "disc"
+    },
+    {
+      "id": "s6",
+      "name": "Upgrades & Speed-up",
+      "desc": "SSD and RAM upgrades, cleaning and thermal paste so an old system runs like new.",
+      "price": "Labour from ₹299",
+      "icon": "bolt"
+    }
+  ],
+  "reviews": [
+    {
+      "name": "Rohit P.",
+      "text": "Bought a gaming PC here. Proper cable management and they showed me benchmarks before delivery. Great service!",
+      "stars": 5
+    },
+    {
+      "name": "Sneha K.",
+      "text": "My laptop wasn’t charging and they fixed it the same day at a fair price. Very honest people.",
+      "stars": 5
+    },
+    {
+      "name": "Pooja D.",
+      "text": "Got a refurbished ThinkPad for college. It works like new and came with 6 months warranty.",
+      "stars": 4
+    }
+  ]
 }

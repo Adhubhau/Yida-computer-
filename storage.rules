@@ -1,0 +1,74 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    // Global default deny — block all unmatched Storage paths
+    match /{allPaths=**} {
+      allow read, write: if false;
+    }
+
+    // Google Sign-In ONLY admin check verified via Firebase Auth.
+    // Note: Firebase Storage cross-service firestore.get() rules only support the (default)
+    // Firestore database, not named databases. Additional non-owner admins must be granted
+    // the Firebase Auth custom claim { admin: true } (see README.md).
+    function isAuthorizedAdmin() {
+      return request.auth != null &&
+        request.auth.token.email_verified == true &&
+        request.auth.token.firebase.sign_in_provider == 'google.com' &&
+        (
+          request.auth.token.admin == true ||
+          request.auth.token.email in [
+            'adhwaryurajvaidya6@gmail.com',
+            'adhwaryurajvaidya247@gmail.com'
+          ]
+        );
+    }
+
+    function isValidProductSegment(productId) {
+      return productId is string &&
+        productId.size() >= 1 &&
+        productId.size() <= 64 &&
+        productId.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidImageFileName(fileName) {
+      return fileName is string &&
+        fileName.size() >= 5 &&
+        fileName.size() <= 96 &&
+        fileName.matches('^[a-zA-Z0-9_\\-]+\\.(jpg|jpeg|png|webp)$');
+    }
+
+    function isMatchingMimeAndExtension(fileName, contentType) {
+      return (contentType == 'image/jpeg' && fileName.matches('^.*\\.(jpg|jpeg)$')) ||
+        (contentType == 'image/png' && fileName.matches('^.*\\.png$')) ||
+        (contentType == 'image/webp' && fileName.matches('^.*\\.webp$'));
+    }
+
+    function isValidImageUpload(fileName) {
+      return request.resource != null &&
+        request.resource.size > 0 &&
+        request.resource.size <= 2 * 1024 * 1024 &&
+        request.resource.contentType in ['image/jpeg', 'image/png', 'image/webp'] &&
+        isMatchingMimeAndExtension(fileName, request.resource.contentType);
+    }
+
+    // Permanent product photos:
+    // - Public users may only GET valid non-draft product image files (no directory listing/enumeration).
+    // - Draft folder (/products/draft/*) and LIST operations are strictly restricted to authorized Google Admins.
+    // - Uploads enforce <= 2 MB, JPEG/PNG/WebP MIME types, matching extensions, and valid filenames.
+    match /products/{productId}/{fileName} {
+      allow get: if isValidProductSegment(productId) &&
+        isValidImageFileName(fileName) &&
+        (productId != 'draft' || isAuthorizedAdmin());
+      allow list: if isAuthorizedAdmin();
+      allow create, update: if isAuthorizedAdmin() &&
+        isValidProductSegment(productId) &&
+        isValidImageFileName(fileName) &&
+        isValidImageUpload(fileName);
+      allow delete: if isAuthorizedAdmin() &&
+        isValidProductSegment(productId) &&
+        isValidImageFileName(fileName);
+    }
+  }
+}

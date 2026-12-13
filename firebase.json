@@ -1,0 +1,19 @@
+{
+  "firestore": {
+    "database": "ai-studio-atozcomputersweb-21e3d381-7b0a-4e63-8a3b-89d0ff25f4d6",
+    "rules": "firestore.rules"
+  },
+  "storage": {
+    "rules": "storage.rules"
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8080
+    },
+    "storage": {
+      "host": "127.0.0.1",
+      "port": 9199
+    }
+  }
+}
