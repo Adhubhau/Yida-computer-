@@ -375,9 +375,46 @@ app.use((req, res, next) => {
   next();
 });
 
-// Serve allowlisted static storefront and admin assets
+// Serve allowlisted static storefront and admin assets with smart caching & gzip compression
+const COMPRESSIBLE_EXT = /\.(?:js|css|html|svg|json|xml|webmanifest|txt)$/i;
+app.get('*', (req, res, next) => {
+  const rel = req.path === '/' ? '/index.html' : req.path;
+  if (!isPublicStaticPath(req.path) || !COMPRESSIBLE_EXT.test(rel)) return next();
+  const fullPath = path.join(__dirname, rel.replace(/^\/+/, ''));
+  if (!fullPath.startsWith(__dirname + path.sep)) return next();
+
+  // Smart caching: HTML & sw.js always revalidate; versioned CSS/JS & media cache for 7 days
+  if (rel === '/index.html' || rel === '/admin.html' || rel === '/sw.js' || rel === '/js/supabase-config.json') {
+    res.setHeader('Cache-Control', 'no-cache');
+  } else if (req.query && req.query.v) {
+    res.setHeader('Cache-Control', 'public, max-age=604800, immutable');
+  } else if (/\.(?:css|js|svg|webmanifest)$/i.test(rel)) {
+    res.setHeader('Cache-Control', 'public, max-age=86400');
+  }
+
+  const acceptEnc = String(req.headers['accept-encoding'] || '');
+  if (!acceptEnc.includes('gzip') || req.method !== 'GET') return next();
+
+  fs.readFile(fullPath, (err, buf) => {
+    if (err || !buf || buf.length < 1024) return next();
+    zlib.gzip(buf, { level: 6 }, (zErr, gz) => {
+      if (zErr) return next();
+      res.type(path.extname(fullPath));
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Vary', 'Accept-Encoding');
+      res.setHeader('Content-Length', String(gz.length));
+      res.send(gz);
+    });
+  });
+});
+
 app.use(express.static(__dirname, {
   dotfiles: 'ignore',
+  setHeaders(res, filePath) {
+    if (/\.(?:woff2|webp|png|jpe?g|ico)$/i.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=604800');
+    }
+  },
 }));
 
 app.listen(PORT, HOST, () => {

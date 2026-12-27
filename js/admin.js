@@ -712,6 +712,11 @@
         <label class="field">MRP (₹) *<input name="mrp" type="number" min="0" max="10000000" inputmode="numeric" required value="${esc(p.mrp)}"></label>
         <label class="field">Selling price (₹) *<input name="price" type="number" min="0" max="10000000" inputmode="numeric" required value="${esc(p.price)}"></label>
         <label class="field">Stock (units) *<input name="stock" type="number" min="0" max="100000" inputmode="numeric" required value="${esc(p.stock)}"></label>
+        <div class="toggle full" style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:10px 12px">
+          <span>Apply discount on this product<small>Turn OFF to sell at MRP (0% off, hides discount badge on storefront)</small></span>
+          <label class="switch"><input type="checkbox" name="discountEnabled" id="discToggle" ${Number(p.mrp) > Number(p.price) && Number(p.mrp) > 0 ? 'checked' : ''}><i></i><span class="sr">Apply discount</span></label>
+        </div>
+        <label class="field" id="discPctWrap">Discount (%)<input name="discountPct" id="discPctInput" type="number" min="0" max="90" step="1" inputmode="numeric" value="${disc(p.mrp, p.price)}" placeholder="e.g. 10"></label>
         <div class="disc-preview" id="discPrev">Discount: ${disc(p.mrp, p.price)}%</div>
         <label class="field">RAM in GB (for filters)<input name="ram" type="number" min="0" max="4096" inputmode="numeric" value="${esc(p.ram || '')}" placeholder="e.g. 16"></label>
         <label class="field">SSD in GB (for filters)<input name="ssd" type="number" min="0" max="65536" inputmode="numeric" value="${esc(p.ssd || '')}" placeholder="e.g. 512 (1 TB = 1024)"></label>
@@ -739,9 +744,79 @@
     });
 
     const f = $('#edForm');
-    const upd = () => { $('#discPrev').textContent = `Discount: ${disc(Number(f.mrp.value), Number(f.price.value))}%`; };
-    f.mrp.addEventListener('input', upd);
-    f.price.addEventListener('input', upd);
+    const discToggle = $('#discToggle');
+    const discPctIn = $('#discPctInput');
+    const discPctWrap = $('#discPctWrap');
+    const discPrev = $('#discPrev');
+    let syncingDisc = false;
+
+    const renderDiscPreview = () => {
+      const mrp = Math.max(0, Math.round(Number(f.mrp.value) || 0));
+      const price = Math.max(0, Math.round(Number(f.price.value) || 0));
+      const on = Boolean(discToggle?.checked);
+      if (discPctIn) discPctIn.disabled = !on;
+      if (discPctWrap) discPctWrap.style.opacity = on ? '1' : '0.55';
+      if (!discPrev) return;
+      if (!on || mrp <= 0 || price >= mrp) {
+        discPrev.textContent = mrp > 0 ? `Discount OFF · Selling at MRP ₹${mrp.toLocaleString('en-IN')}` : 'Discount: 0%';
+        return;
+      }
+      const saveAmt = mrp - price;
+      const pct = disc(mrp, price);
+      discPrev.textContent = `MRP ₹${mrp.toLocaleString('en-IN')} → Save ₹${saveAmt.toLocaleString('en-IN')} (${pct}% OFF) → Final ₹${price.toLocaleString('en-IN')}`;
+    };
+
+    const applyPctToPrice = () => {
+      if (syncingDisc) return;
+      syncingDisc = true;
+      const mrp = Math.max(0, Math.round(Number(f.mrp.value) || 0));
+      const rawPct = Math.max(0, Math.min(90, Math.round(Number(discPctIn?.value) || 0)));
+      if (discPctIn && String(discPctIn.value) !== '' && Number(discPctIn.value) !== rawPct) {
+        discPctIn.value = String(rawPct);
+      }
+      if (discToggle?.checked && mrp > 0) {
+        f.price.value = String(Math.max(1, Math.round(mrp * (1 - rawPct / 100))));
+      } else if (!discToggle?.checked && mrp > 0) {
+        f.price.value = String(mrp);
+      }
+      renderDiscPreview();
+      syncingDisc = false;
+    };
+
+    discToggle?.addEventListener('change', () => {
+      const mrp = Math.max(0, Math.round(Number(f.mrp.value) || 0));
+      if (!discToggle.checked) {
+        if (mrp > 0) f.price.value = String(mrp);
+        if (discPctIn) discPctIn.value = '0';
+      } else if (discPctIn && (Number(discPctIn.value) || 0) === 0) {
+        discPctIn.value = '10';
+        applyPctToPrice();
+        return;
+      }
+      renderDiscPreview();
+    });
+
+    discPctIn?.addEventListener('input', applyPctToPrice);
+    f.mrp.addEventListener('input', () => {
+      if (discToggle?.checked) applyPctToPrice();
+      else {
+        const mrp = Math.max(0, Math.round(Number(f.mrp.value) || 0));
+        if (mrp > 0) f.price.value = String(mrp);
+        renderDiscPreview();
+      }
+    });
+    f.price.addEventListener('input', () => {
+      if (syncingDisc) return;
+      syncingDisc = true;
+      const mrp = Math.max(0, Math.round(Number(f.mrp.value) || 0));
+      const price = Math.max(0, Math.round(Number(f.price.value) || 0));
+      const pct = disc(mrp, price);
+      if (discToggle) discToggle.checked = mrp > 0 && price < mrp && pct > 0;
+      if (discPctIn) discPctIn.value = String(Math.min(90, pct));
+      renderDiscPreview();
+      syncingDisc = false;
+    });
+    renderDiscPreview();
 
     $('#upBtn').addEventListener('click', () => {
       if (edImgs.length >= 10) { toast('Maximum 10 photos per product reached.', true); return; }
