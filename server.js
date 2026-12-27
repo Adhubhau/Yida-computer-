@@ -4,6 +4,7 @@
 // All authentication, RLS, storage, and AI Advisor Edge Functions run on Supabase.
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
 
