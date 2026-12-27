@@ -885,6 +885,7 @@ async function createSupabaseAdapter() {
       delivery_charge: Math.round(clampNum(s?.deliveryCharge, 0, 50000, 0)),
       free_delivery_above: Math.round(clampNum(s?.freeDeliveryAbove, 0, 10000000, 0)),
       pickup_instructions: str(s?.pickupInstructions || '', 600),
+      unpaid_order_timeout_minutes: Math.round(clampNum(s?.unpaidOrderTimeoutMinutes ?? 60, 15, 10080, 60)),
       version: Date.now(),
       updated_at: new Date().toISOString(),
     };
@@ -1555,6 +1556,7 @@ async function createSupabaseAdapter() {
     loadAllOrders,
     adminUpdateOrder,
     adminVerifyPayment,
+    loadPaymentAuditLogs,
     loadDashboardMetrics,
     saveReview,
     deleteReview,

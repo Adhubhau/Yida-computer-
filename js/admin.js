@@ -1853,7 +1853,25 @@
       <div class="ord-box">
         <h3>Order History Timeline</h3>
         <div class="ord-timeline">${events.map((ev) => `<div class="ord-tl-it"><b>${esc(ev.status)}</b><p>${esc(ev.note || '')}</p><small>${esc(fmtDate(ev.at))} · ${esc(ev.by || '')}</small></div>`).join('') || '<p class="hint">No history yet.</p>'}</div>
+      </div>
+
+      <div class="ord-box" style="margin-top:14px">
+        <h3>Payment Audit Trail</h3>
+        <div id="ordPayAuditLogs" class="ord-timeline"><p class="hint">Loading payment audit logs…</p></div>
       </div>`;
+
+    Store.loadPaymentAuditLogs?.(o.orderId).then((logs) => {
+      const box = $('#ordPayAuditLogs');
+      if (!box) return;
+      if (!Array.isArray(logs) || !logs.length) {
+        box.innerHTML = '<p class="hint">No payment audit events recorded yet.</p>';
+        return;
+      }
+      box.innerHTML = logs.map((l) => `<div class="ord-tl-it"><b>${esc(l.prevPay)} → ${esc(l.newPay)}</b><p>Order: ${esc(l.prevOrder)} → ${esc(l.newOrder)}${l.note ? ` · ${esc(l.note)}` : ''}</p><small>${esc(fmtDate(l.at))} · ${esc(l.actorEmail)} (${esc(l.actorRole)})</small></div>`).join('');
+    }).catch(() => {
+      const box = $('#ordPayAuditLogs');
+      if (box) box.innerHTML = '<p class="hint">Audit logs unavailable.</p>';
+    });
 
     $('#ordPrintBtn')?.addEventListener('click', () => {
       const s = D.settings || {};
@@ -1964,6 +1982,7 @@
         <label class="field full">Customer Payment Instructions<textarea name="instructions" rows="2" placeholder="Scan the QR, pay the exact order total, and enter your 12-digit UTR number.">${esc(ps.instructions || '')}</textarea></label>
         <label class="field">Home Delivery Charge (₹)<input name="deliveryCharge" type="number" min="0" max="50000" value="${esc(ps.deliveryCharge ?? 0)}"></label>
         <label class="field">Free Delivery Above (₹, 0 = disabled)<input name="freeDeliveryAbove" type="number" min="0" max="10000000" value="${esc(ps.freeDeliveryAbove ?? 0)}"></label>
+        <label class="field">Unpaid Order Auto-Expire (minutes, 15–10080)<input name="unpaidOrderTimeoutMinutes" type="number" min="15" max="10080" value="${esc(ps.unpaidOrderTimeoutMinutes ?? 60)}"></label>
         <label class="field full">Store Pickup Instructions<textarea name="pickupInstructions" rows="2" placeholder="Pick up your order after payment verification. Call Sales 9921949444 for pickup hours.">${esc(ps.pickupInstructions || '')}</textarea></label>
         <div class="sticky-save full"><button type="submit" class="btn btn-primary" id="paySetSaveBtn">${icon('check')} Save Payment &amp; QR Settings</button></div>
       </form>`;
@@ -2039,6 +2058,7 @@
           instructions: f.instructions.value.trim(),
           deliveryCharge: Math.max(0, Math.round(Number(f.deliveryCharge.value) || 0)),
           freeDeliveryAbove: Math.max(0, Math.round(Number(f.freeDeliveryAbove.value) || 0)),
+          unpaidOrderTimeoutMinutes: Math.max(15, Math.min(10080, Math.round(Number(f.unpaidOrderTimeoutMinutes?.value) || 60))),
           pickupInstructions: f.pickupInstructions.value.trim(),
         });
         toast('Payment & QR settings saved live', false, true);

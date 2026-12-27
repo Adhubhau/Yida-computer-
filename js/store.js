@@ -228,6 +228,7 @@
       return res;
     },
     async adminVerifyPayment(payload) { return reqB().adminVerifyPayment(payload); },
+    async loadPaymentAuditLogs(orderId) { return backend?.loadPaymentAuditLogs ? backend.loadPaymentAuditLogs(orderId) : []; },
     async loadDashboardMetrics() { return reqB().loadDashboardMetrics(); },
     async loadAdminSettings() { return reqB().loadAdminSettings(); },
     async saveAdminSettings(settings) { return reqB().saveAdminSettings(settings); },

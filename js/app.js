@@ -1926,7 +1926,8 @@
       if (t.closest('#custMenuLogout')) {
         Store.logout().then(() => {
           custProfile = null; custSyncedUid = ''; custSyncPromise = null; custOrders = []; custTickets = [];
-          cart = []; wish = []; yeMessages = [];
+          cart = []; wish = [];
+          try { yeMessages = [defaultWelcomeMsg()]; } catch { yeMessages = []; }
           try {
             ['yida_cart', 'atoz_cart', 'yida_wish', 'yida_cust', 'atoz_cust'].forEach((k) => localStorage.removeItem(k));
             ['yida_post_oauth_tab', 'yida_expert_chat_v1'].forEach((k) => sessionStorage.removeItem(k));
