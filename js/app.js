@@ -1779,6 +1779,7 @@
     $$('.view').forEach((el) => { el.hidden = el.dataset.view !== v; });
     document.body.classList.toggle('pdp-on', v === 'product');
     document.body.classList.toggle('cart-on', v === 'cart');
+    document.body.classList.toggle('checkout-on', v === 'checkout');
     $$('.bnav [data-tab]').forEach((b) => b.classList.toggle('on', (b.dataset.tab === 'home' && v === 'home') || (b.dataset.tab === 'cart' && v === 'cart') || (b.dataset.tab === 'cats' && v === 'shop')));
   }
   function route() {
