@@ -1364,6 +1364,31 @@ async function createSupabaseAdapter() {
     return data;
   }
 
+  async function loadPaymentAuditLogs(orderId) {
+    assertActiveAdmin();
+    const oid = safeId(orderId, '');
+    if (!oid) return [];
+    const { data, error } = await supabase
+      .from('payment_audit_logs')
+      .select('id,order_id,previous_payment_status,new_payment_status,previous_order_status,new_order_status,actor_email,actor_role,note,created_at')
+      .eq('order_id', oid)
+      .order('created_at', { ascending: false })
+      .limit(50);
+    if (error) return [];
+    return (data || []).map((r) => ({
+      id: r.id,
+      orderId: r.order_id,
+      prevPay: r.previous_payment_status || '',
+      newPay: r.new_payment_status || '',
+      prevOrder: r.previous_order_status || '',
+      newOrder: r.new_order_status || '',
+      actorEmail: r.actor_email || r.actor_role || 'system',
+      actorRole: r.actor_role || 'system',
+      note: r.note || '',
+      at: r.created_at || '',
+    }));
+  }
+
   async function adminVerifyPayment({ orderId, decision, adminNote = '' }) {
     assertActiveAdmin();
     const { error } = await supabase.rpc('admin_verify_payment', {

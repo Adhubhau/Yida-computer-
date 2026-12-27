@@ -160,3 +160,9 @@ test('ecommerce-engine order/payment state machine allows Refund Pending -> Refu
   assert.equal(ec.canTransitionPaymentStatus('Pending', 'Refunded'), false);
   assert.equal(ec.canTransitionPaymentStatus('Refunded', 'Verified'), false);
 });
+
+test('supabase-adapter defines loadPaymentAuditLogs before exporting it (no ReferenceError)', () => {
+  const adapter = read('js/supabase-adapter.js');
+  assert.match(adapter, /async\s+function\s+loadPaymentAuditLogs\s*\(/);
+  assert.match(adapter, /return\s*\{[\s\S]*loadPaymentAuditLogs[\s\S]*\}/);
+});
