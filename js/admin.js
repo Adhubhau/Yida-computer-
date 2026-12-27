@@ -2176,7 +2176,8 @@
           <label class="field">Badge text<input name="badge" maxlength="40" placeholder="HOT OFFER"></label>
           <label class="field">Discount %<input name="discountPercent" type="number" min="0" max="95" value="0"></label>
           <label class="field">Minimum order (₹)<input name="minOrder" type="number" min="0" value="0"></label>
-          <label class="field">Valid until<input name="validUntil" maxlength="40" placeholder="31 Dec 2026"></label>
+          <label class="field">Valid from<input name="validFrom" type="date"></label>
+          <label class="field">Valid until<input name="validUntil" type="date"></label>
           <label class="field full">Description<textarea name="desc" rows="2" maxlength="300" placeholder="Short explanation shown on the offer card"></textarea></label>
           <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input name="active" type="checkbox" checked> Active on storefront</label>
           <div><button type="submit" class="btn btn-primary">${icon('plus')} Save offer</button></div>
@@ -2186,7 +2187,7 @@
         <div class="adm-grid-cards">${list.map((o) => `<div class="adm-item-card">
           <div class="adm-card-head"><h3>${esc(o.title)}</h3><span class="sr-badge ${o.active === false ? 'sr-st-closed' : 'sr-st-resolved'}">${o.active === false ? 'Hidden' : 'Active'}</span></div>
           <p>${esc(o.desc || '')}</p>
-          <small style="color:#667085">${o.code ? `Code: <b>${esc(o.code)}</b> · ` : ''}${Number(o.discountPercent) > 0 ? `${Number(o.discountPercent)}% off` : 'Special'}${Number(o.minOrder) > 0 ? ` · Min ${fmt(o.minOrder)}` : ''}${o.validUntil ? ` · Till ${esc(o.validUntil)}` : ''}</small>
+          <small style="color:#667085">${o.code ? `Code: <b>${esc(o.code)}</b> · ` : ''}${Number(o.discountPercent) > 0 ? `${Number(o.discountPercent)}% off` : 'Special'}${Number(o.minOrder) > 0 ? ` · Min ${fmt(o.minOrder)}` : ''}${o.validFrom ? ` · From ${esc(o.validFrom)}` : ''}${o.validUntil ? ` · Till ${esc(o.validUntil)}` : ''}</small>
           <div class="adm-card-acts">
             <button type="button" class="btn btn-sm" data-oftog="${esc(o.id)}">${o.active === false ? 'Activate' : 'Hide'}</button>
             <button type="button" class="btn btn-sm btn-danger" data-ofdel="${esc(o.id)}">Delete</button>
@@ -2203,6 +2204,7 @@
           badge: f.badge.value.trim(),
           discountPercent: Number(f.discountPercent.value) || 0,
           minOrder: Number(f.minOrder.value) || 0,
+          validFrom: f.validFrom.value.trim(),
           validUntil: f.validUntil.value.trim(),
           desc: f.desc.value.trim(),
           active: f.active.checked,

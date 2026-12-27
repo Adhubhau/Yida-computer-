@@ -3,27 +3,63 @@
 // Uses server-side GEMINI_API_KEY secret when set; seamlessly falls back to deterministic catalog engine.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
-const CORS_HEADERS: Record<string, string> = {
-  'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'POST, OPTIONS',
-  'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
-  'Content-Type': 'application/json; charset=utf-8',
-};
+const DEFAULT_ALLOWED_ORIGINS = [
+  'https://yidacomputers.cloud.run',
+  'https://yida-computers-1038590952192.asia-southeast1.run.app',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+];
+
+const EXTRA_ORIGINS = (Deno.env.get('ALLOWED_ORIGINS') || '')
+  .split(',')
+  .map((s) => s.trim())
+  .filter(Boolean);
+
+const ALLOWED_ORIGINS = new Set([...DEFAULT_ALLOWED_ORIGINS, ...EXTRA_ORIGINS]);
+const MAX_BODY_BYTES = 8 * 1024;
+const REQUIRE_AUTH = (Deno.env.get('AI_REQUIRE_AUTH') ?? 'true').toLowerCase() !== 'false';
+
+function buildCorsHeaders(origin: string | null): Record<string, string> {
+  const headers: Record<string, string> = {
+    'Access-Control-Allow-Methods': 'POST, OPTIONS',
+    'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type',
+    'Content-Type': 'application/json; charset=utf-8',
+    'Vary': 'Origin',
+  };
+  if (origin && ALLOWED_ORIGINS.has(origin)) {
+    headers['Access-Control-Allow-Origin'] = origin;
+  }
+  return headers;
+}
 
 const RATE_WINDOW_MS = 60_000;
-const RATE_MAX_REQ = 20;
+const RATE_MAX_REQ = Math.max(1, Number(Deno.env.get('AI_MAX_PER_MINUTE')) || 10);
+const RATE_MAX_DAY = Math.max(1, Number(Deno.env.get('AI_MAX_PER_DAY')) || 60);
 const rateBuckets = new Map<string, { count: number; resetAt: number }>();
 
-function checkRateLimit(ip: string): boolean {
+function checkFallbackRateLimit(key: string): boolean {
   const now = Date.now();
-  const entry = rateBuckets.get(ip);
+  const entry = rateBuckets.get(key);
   if (!entry || now > entry.resetAt) {
-    rateBuckets.set(ip, { count: 1, resetAt: now + RATE_WINDOW_MS });
+    if (rateBuckets.size > 5000) rateBuckets.clear();
+    rateBuckets.set(key, { count: 1, resetAt: now + RATE_WINDOW_MS });
     return true;
   }
   if (entry.count >= RATE_MAX_REQ) return false;
   entry.count++;
   return true;
+}
+
+function getSafeGuestKey(req: Request): string {
+  // Never blindly trust the first spoofable value of x-forwarded-for.
+  const cfIp = (req.headers.get('cf-connecting-ip') || '').trim();
+  const realIp = (req.headers.get('x-real-ip') || '').trim();
+  const xffParts = (req.headers.get('x-forwarded-for') || '')
+    .split(',')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const ip = cfIp || realIp || (xffParts.length ? xffParts[xffParts.length - 1] : 'unknown');
+  return `guest:${ip.slice(0, 64)}`;
 }
 
 interface CatalogRow {
@@ -140,18 +176,89 @@ function explainSpecs(p: CatalogRow) {
 }
 
 Deno.serve(async (req: Request) => {
+  const origin = req.headers.get('origin');
+  const CORS_HEADERS = buildCorsHeaders(origin);
+
+  if (origin && !ALLOWED_ORIGINS.has(origin)) {
+    return new Response(JSON.stringify({ error: 'Origin not allowed' }), { status: 403, headers: CORS_HEADERS });
+  }
   if (req.method === 'OPTIONS') return new Response('ok', { headers: CORS_HEADERS });
   if (req.method !== 'POST') return new Response(JSON.stringify({ error: 'Method not allowed' }), { status: 405, headers: CORS_HEADERS });
 
-  const ip = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim() || 'unknown';
-  if (!checkRateLimit(ip)) {
-    return new Response(JSON.stringify({ error: 'Too many requests. Please wait a minute and try again.' }), { status: 429, headers: CORS_HEADERS });
+  const contentLength = Number(req.headers.get('content-length') || 0);
+  if (contentLength > MAX_BODY_BYTES) {
+    return new Response(JSON.stringify({ error: 'Request payload too large.' }), { status: 413, headers: CORS_HEADERS });
   }
 
   try {
-    const body = await req.json().catch(() => ({}));
+    const rawBody = await req.text();
+    if (rawBody.length > MAX_BODY_BYTES) {
+      return new Response(JSON.stringify({ error: 'Request payload too large.' }), { status: 413, headers: CORS_HEADERS });
+    }
+
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
+    const supabaseAnon = Deno.env.get('SUPABASE_ANON_KEY') || '';
+    const supabaseService = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || '';
+    const supabase = createClient(supabaseUrl, supabaseAnon);
+
+    // Server-side user authentication check
+    const authHeader = req.headers.get('authorization') || '';
+    const token = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+    let userId = '';
+    if (token) {
+      const { data: userData, error: userErr } = await supabase.auth.getUser(token);
+      if (!userErr && userData?.user?.id) {
+        userId = userData.user.id;
+      }
+    }
+
+    if (REQUIRE_AUTH && !userId) {
+      return new Response(
+        JSON.stringify({ error: 'Please sign in to chat with Yida Expert.', authRequired: true }),
+        { status: 401, headers: CORS_HEADERS },
+      );
+    }
+
+    // Persistent multi-instance rate limiting via PostgreSQL RPC (with safe fallback)
+    const subjectKey = userId ? `user:${userId}` : getSafeGuestKey(req);
+    const perMinLimit = userId ? RATE_MAX_REQ : Math.min(RATE_MAX_REQ, 5);
+    const perDayLimit = userId ? RATE_MAX_DAY : Math.min(RATE_MAX_DAY, 20);
+    let quotaAllowed = true;
+    let quotaReason = '';
+    if (supabaseService) {
+      const adminClient = createClient(supabaseUrl, supabaseService);
+      const { data: quota, error: quotaErr } = await adminClient.rpc('check_and_increment_ai_quota', {
+        p_subject_key: subjectKey,
+        p_max_per_minute: perMinLimit,
+        p_max_per_day: perDayLimit,
+      });
+      if (!quotaErr && quota && typeof quota === 'object') {
+        quotaAllowed = Boolean((quota as { allowed?: boolean }).allowed);
+        quotaReason = String((quota as { reason?: string }).reason || '');
+      } else {
+        console.warn('AI quota RPC unavailable, using fallback limiter:', quotaErr?.message || 'unknown');
+        quotaAllowed = checkFallbackRateLimit(subjectKey);
+      }
+    } else {
+      quotaAllowed = checkFallbackRateLimit(subjectKey);
+    }
+    if (!quotaAllowed) {
+      const msg = quotaReason === 'daily_limit'
+        ? 'Daily Yida Expert chat limit reached. Please try again tomorrow or contact Sales on WhatsApp.'
+        : 'Too many requests. Please wait a minute and try again.';
+      return new Response(JSON.stringify({ error: msg }), { status: 429, headers: CORS_HEADERS });
+    }
+
+    let body: Record<string, unknown> = {};
+    try {
+      const parsedBody = rawBody ? JSON.parse(rawBody) : {};
+      body = parsedBody && typeof parsedBody === 'object' ? (parsedBody as Record<string, unknown>) : {};
+    } catch {
+      return new Response(JSON.stringify({ error: 'Invalid JSON payload.' }), { status: 400, headers: CORS_HEADERS });
+    }
+
     const query = typeof body.query === 'string' ? body.query.trim().slice(0, 400) : '';
-    const prefsIn = body.prefs && typeof body.prefs === 'object' ? body.prefs : {};
+    const prefsIn = body.prefs && typeof body.prefs === 'object' ? (body.prefs as Record<string, unknown>) : {};
     const rawHistory = Array.isArray(body.history) ? body.history.slice(-6) : [];
     const history = rawHistory
       .filter((m: unknown) => m && typeof m === 'object' && typeof (m as { text?: unknown }).text === 'string')
@@ -183,10 +290,6 @@ Deno.serve(async (req: Request) => {
     // Build context query for follow-ups ("what about HP?", "budget 75k?")
     const prevUserText = history.filter((m: { role: string }) => m.role === 'user').map((m: { text: string }) => m.text).join(' ');
     const contextQ = (query.split(/\s+/).length <= 5 && prevUserText) ? `${prevUserText} ${query}`.toLowerCase() : q;
-
-    const supabaseUrl = Deno.env.get('SUPABASE_URL') || '';
-    const supabaseAnon = Deno.env.get('SUPABASE_ANON_KEY') || '';
-    const supabase = createClient(supabaseUrl, supabaseAnon);
 
     const { data: rows, error } = await supabase
       .from('products')
@@ -405,17 +508,21 @@ Return strictly JSON matching:
           if (parsed && typeof parsed.summary === 'string' && parsed.summary.trim()) {
             summary = parsed.summary.trim().slice(0, 500);
             engine = 'gemini';
+            const validIds = new Set(picks.map((r) => r.id));
             const notesMap = new Map<string, string>();
             if (Array.isArray(parsed.productNotes)) {
               for (const n of parsed.productNotes) {
-                if (n && typeof n.id === 'string' && typeof n.aiSummary === 'string') {
+                if (n && typeof n.id === 'string' && validIds.has(n.id) && typeof n.aiSummary === 'string') {
                   notesMap.set(n.id, n.aiSummary.trim().slice(0, 260));
                 }
               }
             }
+            const verifiedBestId = typeof parsed.bestPickId === 'string' && validIds.has(parsed.bestPickId)
+              ? parsed.bestPickId
+              : '';
             for (const rec of picks as Array<typeof picks[0] & { aiSummary?: string; bestPick?: boolean }>) {
               rec.aiSummary = notesMap.get(rec.id) || '';
-              rec.bestPick = parsed.bestPickId === rec.id;
+              rec.bestPick = Boolean(verifiedBestId) && verifiedBestId === rec.id;
             }
             break;
           }

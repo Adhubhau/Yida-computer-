@@ -1,0 +1,44 @@
+name: Yida Computers CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Syntax check all JavaScript modules
+        run: |
+          node --check server.js
+          node --check scripts/build-public.mjs
+          node --check sw.js
+          node --check js/image-validation.js
+          node --check js/bulk-import-engine.js
+          node --check js/ecommerce-engine.js
+          node --check js/ai-assistant-engine.js
+          node --check js/supabase-client.js
+          node --check js/supabase-adapter.js
+          node --check js/firebase-client.js
+          node --check js/store.js
+          node --check js/admin.js
+          node --check js/app.js
+
+      - name: Run security and audit unit tests
+        run: node --test tests/deep-audit-security.test.mjs tests/ai-assistant.test.mjs tests/supabase-client.test.mjs tests/phase2-catalog.test.mjs

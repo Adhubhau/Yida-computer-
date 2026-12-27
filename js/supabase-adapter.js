@@ -116,6 +116,7 @@ function mapPaymentSettingsRow(r) {
     deliveryCharge: Number(r.delivery_charge) || 0,
     freeDeliveryAbove: Number(r.free_delivery_above) || 0,
     pickupInstructions: r.pickup_instructions || defaultPaymentSettings().pickupInstructions,
+    unpaidOrderTimeoutMinutes: Math.max(15, Math.min(10080, Number(r.unpaid_order_timeout_minutes) || 60)),
     version: Number(r.version) || 0,
   };
 }
@@ -171,6 +172,7 @@ function mapOfferRow(r) {
     desc: r.description || '',
     discountPercent: Number(r.discount_percent) || 0,
     minOrder: Number(r.min_order) || 0,
+    validFrom: r.valid_from || '',
     validUntil: r.valid_until || '',
     active: r.active !== false,
     sortOrder: Number(r.sort_order) || 0,
@@ -796,12 +798,19 @@ async function createSupabaseAdapter() {
       sort_order: Math.floor(clampNum(of?.sortOrder ?? 0, 0, 1000, 0)),
       updated_at: new Date().toISOString(),
     };
-    const { error } = isNew
-      ? await supabase.from('offers').insert(row)
-      : await supabase.from('offers').upsert(row);
+    const validFrom = str(of?.validFrom || '', 40);
+    const rowWithFrom = validFrom ? { ...row, valid_from: validFrom } : row;
+    let { error } = isNew
+      ? await supabase.from('offers').insert(rowWithFrom)
+      : await supabase.from('offers').upsert(rowWithFrom);
+    if (error && validFrom && /valid_from/i.test(error.message)) {
+      ({ error } = isNew
+        ? await supabase.from('offers').insert(row)
+        : await supabase.from('offers').upsert(row));
+    }
     if (error) throw new Error(error.message);
     const version = await bumpVersion();
-    return { offer: mapOfferRow(row), version };
+    return { offer: mapOfferRow({ ...row, valid_from: validFrom }), version };
   }
 
   async function deleteOffer(id) {
@@ -1154,6 +1163,21 @@ async function createSupabaseAdapter() {
     const rawWish = Array.isArray(wishlist) ? wishlist : existing.wishlist;
     const cleanWish = [...new Set(rawWish.map((x) => safeId(x, '')).filter(Boolean))].slice(0, 100);
 
+    const rpcRes = await supabase.rpc('update_customer_profile', {
+      p_name: nextName,
+      p_phone: nextPhone,
+      p_addresses: cleanAddrs,
+      p_wishlist: cleanWish,
+    });
+    if (!rpcRes.error && rpcRes.data) {
+      cachedCustomerProfile = mapCustomerRow(Array.isArray(rpcRes.data) ? rpcRes.data[0] : rpcRes.data);
+      return cachedCustomerProfile;
+    }
+    const rpcMissing = rpcRes.error && /update_customer_profile|could not find the function|PGRST202/i.test(rpcRes.error.message || '');
+    if (!rpcMissing && rpcRes.error) {
+      throw new Error(rpcRes.error.message);
+    }
+
     const { data, error } = await supabase.from('customers').update({
       name: nextName,
       phone: nextPhone,
@@ -1477,6 +1501,14 @@ async function createSupabaseAdapter() {
     waitForAuth: () => initialAuthPromise,
     isAdmin: () => Boolean(currentUser && isVerifiedAdmin),
     currentUser: () => currentUser,
+    async getAccessToken() {
+      try {
+        const { data } = await supabase.auth.getSession();
+        return data?.session?.access_token || '';
+      } catch {
+        return '';
+      }
+    },
     needsSeed: () => false,
     onAuthChange(fn) {
       authListeners.push(fn);

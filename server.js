@@ -3,6 +3,7 @@
 // Excel/ZIP bulk import, /admin redirect, and full security headers.
 // All admin authentication and data persistence run directly through Firebase Auth,
 // Firestore Security Rules, and Firebase Storage Rules.
+import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import express from 'express';
@@ -93,11 +94,90 @@ app.get(['/admin', '/admin/'], (_req, res) => {
   res.redirect(302, '/admin.html');
 });
 
+// Per-IP rate limiter for /api/ai/recommend (bounded memory)
+const AI_RATE_WINDOW_MS = 60_000;
+const AI_RATE_MAX = 12;
+const aiRateBuckets = new Map();
+
+function checkAiRateLimit(ip) {
+  const now = Date.now();
+  const key = String(ip || 'unknown').slice(0, 64);
+  const entry = aiRateBuckets.get(key);
+  if (!entry || now > entry.resetAt) {
+    if (aiRateBuckets.size > 5000) aiRateBuckets.clear();
+    aiRateBuckets.set(key, { count: 1, resetAt: now + AI_RATE_WINDOW_MS });
+    return true;
+  }
+  if (entry.count >= AI_RATE_MAX) return false;
+  entry.count += 1;
+  return true;
+}
+
+function getPublicSupabaseConfig() {
+  let url = typeof process.env.VITE_SUPABASE_URL === 'string' ? process.env.VITE_SUPABASE_URL.trim() : '';
+  let key = typeof process.env.VITE_SUPABASE_PUBLISHABLE_KEY === 'string' ? process.env.VITE_SUPABASE_PUBLISHABLE_KEY.trim() : '';
+  if (!url || !key) {
+    try {
+      const cfgPath = path.join(__dirname, 'js', 'supabase-config.json');
+      const raw = JSON.parse(fs.readFileSync(cfgPath, 'utf8'));
+      if (!url && typeof raw.url === 'string') url = raw.url.trim();
+      if (!key && typeof raw.publishableKey === 'string') key = raw.publishableKey.trim();
+    } catch {
+      // Ignore missing config file
+    }
+  }
+  return { url: url.replace(/\/+$/, ''), key };
+}
+
+async function fetchAuthoritativeCatalog() {
+  const { url, key } = getPublicSupabaseConfig();
+  if (!url || !key || /^(sb_secret_|sbp_)/i.test(key)) {
+    throw new Error('Public Supabase catalog configuration unavailable');
+  }
+  const endpoint = `${url}/rest/v1/products?active=eq.true&stock=gt.0&select=id,sku,name,brand,category,mrp,price,stock,active,tags,highlights,specs,description,ram,ssd,images&limit=200`;
+  const resp = await fetch(endpoint, {
+    headers: {
+      apikey: key,
+      Accept: 'application/json',
+    },
+  });
+  if (!resp.ok) {
+    throw new Error(`Catalog fetch HTTP ${resp.status}`);
+  }
+  const rows = await resp.json();
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
+    .map((p) => ({
+      id: String(p.id).slice(0, 64),
+      sku: String(p.sku || '').slice(0, 64),
+      name: String(p.name).slice(0, 160),
+      brand: String(p.brand || '').slice(0, 80),
+      category: String(p.category || '').slice(0, 64),
+      price: Math.max(0, Number(p.price) || 0),
+      mrp: Math.max(0, Number(p.mrp) || 0),
+      stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
+      active: p.active !== false,
+      ram: Number(p.ram) || 0,
+      ssd: Number(p.ssd) || 0,
+      tags: Array.isArray(p.tags) ? p.tags.slice(0, 10).map((t) => String(t).slice(0, 32)) : [],
+      highlights: Array.isArray(p.highlights) ? p.highlights.slice(0, 10).map((h) => String(h).slice(0, 120)) : [],
+      specs: p.specs && typeof p.specs === 'object' ? p.specs : {},
+      desc: String(p.description || '').slice(0, 400),
+      images: Array.isArray(p.images) ? p.images.slice(0, 2).map((u) => String(u).slice(0, 500)) : [],
+    }));
+}
+
 // Server-side AI Computer Shopping Assistant endpoint.
-// Strictly grounds every recommendation in the supplied live catalog items (never invents products/prices/stock).
-// Uses Gemini (gemini-helium via Interactions API) ONLY when GEMINI_API_KEY is set on the server;
-// otherwise returns deterministic catalog-engine recommendations transparently.
-app.post('/api/ai/recommend', express.json({ limit: '150kb' }), async (req, res) => {
+// Strictly fetches authoritative live in-stock products from Supabase (NEVER trusts client-supplied catalog/prices/stock).
+// Uses Gemini ONLY when GEMINI_API_KEY is set on the server; otherwise returns deterministic catalog-engine recommendations.
+app.post('/api/ai/recommend', express.json({ limit: '8kb' }), async (req, res) => {
+  if (!checkAiRateLimit(req.ip)) {
+    return res.status(429).json({
+      ok: false,
+      error: 'Too many requests. Please wait a minute and try again.',
+    });
+  }
   try {
     const body = req.body && typeof req.body === 'object' ? req.body : {};
     const query = typeof body.query === 'string' ? body.query.trim().slice(0, 400) : '';
@@ -109,27 +189,8 @@ app.post('/api/ai/recommend', express.json({ limit: '150kb' }), async (req, res)
       brand: typeof body.prefs.brand === 'string' ? body.prefs.brand.slice(0, 80) : '',
       priority: typeof body.prefs.priority === 'string' ? body.prefs.priority.slice(0, 30) : '',
     } : {};
-    const rawCatalog = Array.isArray(body.catalog) ? body.catalog.slice(0, 200) : [];
-    const safeCatalog = rawCatalog
-      .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
-      .map((p) => ({
-        id: String(p.id).slice(0, 64),
-        sku: String(p.sku || '').slice(0, 64),
-        name: String(p.name).slice(0, 160),
-        brand: String(p.brand || '').slice(0, 80),
-        category: String(p.category || '').slice(0, 64),
-        price: Math.max(0, Number(p.price) || 0),
-        mrp: Math.max(0, Number(p.mrp) || 0),
-        stock: Math.max(0, Math.floor(Number(p.stock) || 0)),
-        active: p.active !== false,
-        ram: Number(p.ram) || 0,
-        ssd: Number(p.ssd) || 0,
-        tags: Array.isArray(p.tags) ? p.tags.slice(0, 10).map((t) => String(t).slice(0, 32)) : [],
-        highlights: Array.isArray(p.highlights) ? p.highlights.slice(0, 10).map((h) => String(h).slice(0, 120)) : [],
-        specs: p.specs && typeof p.specs === 'object' ? p.specs : {},
-        desc: String(p.desc || '').slice(0, 400),
-        images: Array.isArray(p.images) ? p.images.slice(0, 2).map((u) => String(u).slice(0, 500)) : [],
-      }));
+
+    const safeCatalog = await fetchAuthoritativeCatalog();
 
     const { recommendProducts } = await import('./js/ai-assistant-engine.js');
     const base = recommendProducts(safeCatalog, query, overrides, 3);

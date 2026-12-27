@@ -1926,9 +1926,15 @@
       if (t.closest('#custMenuLogout')) {
         Store.logout().then(() => {
           custProfile = null; custSyncedUid = ''; custSyncPromise = null; custOrders = []; custTickets = [];
-          updateCustHeader();
+          cart = []; wish = []; yeMessages = [];
+          try {
+            ['yida_cart', 'atoz_cart', 'yida_wish', 'yida_cust', 'atoz_cust'].forEach((k) => localStorage.removeItem(k));
+            ['yida_post_oauth_tab', 'yida_expert_chat_v1'].forEach((k) => sessionStorage.removeItem(k));
+          } catch {}
+          renderCartCount(); renderWishCount(); updateCustHeader();
           toast('Signed out safely', { iconName: 'check' });
           if (view === 'account') renderAccount();
+          if (view === 'cart') renderCart();
         });
         return;
       }
@@ -2319,11 +2325,37 @@
     const edgeUrl = Store.aiAdvisorUrl || '';
     try {
       if (!edgeUrl) throw new Error('local');
+      const token = Store.getAccessToken ? await Store.getAccessToken() : '';
+      const headers = { 'Content-Type': 'application/json' };
+      if (token) headers.Authorization = `Bearer ${token}`;
       const resp = await fetch(edgeUrl, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers,
         body: JSON.stringify({ query: rawQuery || displayQuery, prefs, history }),
       });
+      if (resp.status === 401) {
+        const local = eng.recommendProducts(liveCatalog, rawQuery || displayQuery, prefs, 3);
+        aiState.result = local;
+        yeMessages.push({
+          role: 'bot',
+          text: 'Sign in for full AI advice from Yida Expert! Meanwhile, here are live in-stock catalog matches:',
+          recommendations: local.recommendations || [],
+          followUpPrompts: ['Compare top 2 options', 'Gaming laptop under ₹80,000', 'Video editing PC'],
+          warn: true,
+        });
+        return;
+      }
+      if (resp.status === 429) {
+        const errBody = await resp.json().catch(() => ({}));
+        yeMessages.push({
+          role: 'bot',
+          text: errBody?.error || 'You are sending messages too fast. Please wait a moment and try again.',
+          recommendations: [],
+          followUpPrompts: [],
+          warn: true,
+        });
+        return;
+      }
       if (!resp.ok) throw new Error('fallback');
       const data = await resp.json();
       if (!data || !Array.isArray(data.recommendations)) throw new Error('fallback');

@@ -87,6 +87,7 @@
     onAuthChange(fn) { if (backend) backend.onAuthChange(fn); },
     isAdmin() { return Boolean(backend && backend.isAdmin()); },
     currentUser() { return backend ? backend.currentUser() : null; },
+    async getAccessToken() { return backend?.getAccessToken ? backend.getAccessToken() : ''; },
     needsSeed() { return false; },
     subscribeAdminAlerts(fn) { return backend?.subscribeAdminAlerts ? backend.subscribeAdminAlerts(fn) : () => {}; },
 
