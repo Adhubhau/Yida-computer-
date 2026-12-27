@@ -974,7 +974,7 @@
     const lo = $('#custMenuLogout');
     const shortName = u ? ((custProfile?.name || u.displayName || u.email || 'Account').split(' ')[0].slice(0, 12)) : 'Login';
     if (lbl) lbl.textContent = shortName;
-    if (mobLbl) mobLbl.textContent = u ? shortName.slice(0, 8) : 'Login';
+    if (mobLbl) mobLbl.textContent = u ? shortName.slice(0, 6) : 'Login';
     if (title) title.textContent = u ? (custProfile?.name || u.displayName || u.email || 'My Account') : 'Sign in / Register';
     if (lo) lo.hidden = !u;
   }
