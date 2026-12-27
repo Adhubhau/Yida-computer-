@@ -16,6 +16,9 @@ export const PUBLIC_FILES = Object.freeze([
   'manifest.webmanifest',
   'sw.js',
   'og.png',
+  'robots.txt',
+  'sitemap.xml',
+  '404.html',
   'firebase-applet-config.json',
   'data/seed.js',
 ]);

@@ -1,7 +1,7 @@
 /* admin.js — YIDA Computers admin panel.
- * Google Sign-In ONLY auth, individual Firestore CRUD with optimistic concurrency,
+ * Supabase Auth (Email/Password + Google OAuth), individual PostgreSQL CRUD with optimistic concurrency,
  * atomic transactional stock updates, pagination, dual manual + bulk catalog import
- * (CSV / Excel .xlsx/.xls / ZIP with images), Firebase Storage uploads, and in-app modals.
+ * (CSV / Excel .xlsx/.xls / ZIP with images), Supabase Storage uploads, and in-app modals.
  */
 (function () {
   const $ = (s, el = document) => el.querySelector(s);
@@ -10,7 +10,12 @@
   const icon = (n, cls = 'icon') => `<svg class="${cls}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
   const fmt = (n) => '₹' + Number(n || 0).toLocaleString('en-IN');
   const disc = (mrp, price) => (mrp > price && mrp > 0) ? Math.round((mrp - price) / mrp * 100) : 0;
-  const safeImg = (u) => (window.YidaImageValidation ? window.YidaImageValidation.safeRenderImageUrl(u) : (u || 'favicon.svg'));
+  const safeImg = (u) => {
+    if (window.YidaImageValidation) return window.YidaImageValidation.safeRenderImageUrl(u);
+    const s = String(u == null ? '' : u).trim();
+    if (!s || /^(?:data:|javascript:|vbscript:|blob:|http:\/\/)/i.test(s) || s.includes('..')) return 'favicon.svg';
+    return s;
+  };
   const ICONS = ['laptop', 'desktop', 'gamepad', 'printer', 'mouse', 'camera', 'recycle', 'wrench', 'shield', 'database', 'disc', 'bolt', 'cpu', 'gpu', 'tag', 'truck', 'store', 'award', 'sparkles'];
   const TAGS = [['featured', 'Featured'], ['new', 'New'], ['hot', 'Hot deal']];
 
@@ -34,6 +39,8 @@
   let ordDate = '';
   let paymentSettings = null;
   let adminSettings = null;
+  let dashMetrics = null;
+  let dashMetricsLoaded = false;
   let customers = [];
   let customersLoaded = false;
   let customersError = '';
@@ -42,14 +49,21 @@
   let supportLoaded = false;
   let supportError = '';
   let supportFilter = 'all';
+  let unsubAlerts = null;
 
   const EC = () => window.YidaEcommerce || null;
   const slugCls = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
   const ordBadge = (s) => `<span class="ord-badge ord-st-${esc(slugCls(s))}">${esc(s || 'Pending')}</span>`;
   const payBadge = (s) => `<span class="ord-badge pay-${esc(slugCls(s))}">${esc(s || 'Pending')}</span>`;
   const fmtDate = (ms) => {
-    const d = typeof ms === 'string' ? new Date(ms) : new Date(Number(ms) || Date.now());
-    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    if (!ms) return '—';
+    const d = typeof ms === 'string' ? new Date(ms) : new Date(Number(ms));
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+  const istDateKey = (ms) => {
+    const d = new Date(Number(ms) || 0);
+    if (Number.isNaN(d.getTime())) return '';
+    return new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kolkata', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
   };
   const safeExternalUrl = (u) => {
     if (window.YidaImageValidation && typeof window.YidaImageValidation.safeUrl === 'function') {
@@ -194,23 +208,66 @@
     const u = Store.currentUser();
     const el = $('#modeBadge');
     if (!el) return;
-    el.innerHTML = `<b>● Google Admin Verified</b><br>${esc(u ? u.email : 'Authorized admin')}<br>Live Firestore &amp; Storage sync`;
+    el.innerHTML = `<b>● Supabase Admin Verified</b><br>${esc(u ? u.email : 'Authorized admin')}<br>Live Postgres, Storage &amp; Realtime`;
+  }
+
+  function startAdminAlerts() {
+    if (unsubAlerts) { try { unsubAlerts(); } catch {} unsubAlerts = null; }
+    if (!Store.subscribeAdminAlerts) return;
+    unsubAlerts = Store.subscribeAdminAlerts((ev) => {
+      if (ev.type === 'new_order') {
+        toast(`New order received: ${ev.row?.order_id || ''}`, false, true);
+        ordersLoaded = false; dashMetricsLoaded = false;
+        if (view === 'orders' || view === 'dashboard') { ensureOrdersLoaded(true).then(() => render()); }
+      } else if (ev.type === 'payment_submitted') {
+        toast(`Payment proof uploaded for ${ev.row?.order_id || ''}`, false, true);
+        ordersLoaded = false; dashMetricsLoaded = false;
+        if (view === 'orders' || view === 'dashboard') { ensureOrdersLoaded(true).then(() => render()); }
+      } else if (ev.type === 'new_ticket') {
+        toast('New customer support ticket received', false, true);
+        supportLoaded = false; dashMetricsLoaded = false;
+        if (view === 'support' || view === 'dashboard') { ensureSupportLoaded(true).then(() => render()); }
+      }
+    });
   }
 
   function showApp() {
     setAuthError('');
     $('#loginView').hidden = true;
     $('#appView').hidden = false;
+    startAdminAlerts();
     renderNav();
     render();
   }
 
+  $('#adminEmailForm')?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    setAuthError('');
+    const btn = $('#admEmailBtn');
+    const email = ($('#admEmail')?.value || '').trim();
+    const password = $('#admPass')?.value || '';
+    btn.disabled = true;
+    btn.textContent = 'Signing in…';
+    try {
+      await Store.loginAdminEmail({ email, password });
+      D = await Store.refresh('login');
+      toast('Signed in to Yida Admin Panel', false, true);
+      showApp();
+    } catch (err) {
+      setAuthError((err && err.message) || 'Admin sign-in failed.');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Sign in to Admin Panel';
+    }
+  });
+
   $('#googleBtn').addEventListener('click', async () => {
     setAuthError('');
     $('#googleBtn').disabled = true;
-    $('#googleBtnText').textContent = 'Signing in with Google…';
+    $('#googleBtnText').textContent = 'Redirecting to Google…';
     try {
-      await Store.loginWithGoogle();
+      const res = await Store.loginWithGoogle();
+      if (res?.redirecting) return;
       D = await Store.refresh('login');
       toast('Signed in as authorized admin', false, true);
       showApp();
@@ -223,6 +280,7 @@
   });
 
   async function doLogout() {
+    if (unsubAlerts) { try { unsubAlerts(); } catch {} unsubAlerts = null; }
     await Store.logout();
     resetAdminUi('You have been logged out safely.');
   }
@@ -295,7 +353,7 @@
     if (ordersLoaded && !force) return orders;
     if (Store.needsSeed && Store.needsSeed()) {
       orders = [];
-      ordersError = 'Firestore catalog is not initialized yet. Initialize Firestore first to accept and manage live orders.';
+      ordersError = 'Supabase catalog is not initialized yet. Refresh or check your connection to manage live orders.';
       ordersLoaded = true;
       return orders;
     }
@@ -304,7 +362,7 @@
       ordersError = '';
       ordersLoaded = true;
     } catch (err) {
-      ordersError = err?.message || 'Could not load orders from Firestore.';
+      ordersError = err?.message || 'Could not load orders from Supabase.';
       ordersLoaded = true;
     }
     return orders;
@@ -317,7 +375,7 @@
       customersError = '';
       customersLoaded = true;
     } catch (err) {
-      customersError = err?.message || 'Could not load customers from Firestore.';
+      customersError = err?.message || 'Could not load customers from Supabase.';
       customersLoaded = true;
     }
     return customers;
@@ -330,10 +388,21 @@
       supportError = '';
       supportLoaded = true;
     } catch (err) {
-      supportError = err?.message || 'Could not load support requests from Firestore.';
+      supportError = err?.message || 'Could not load support requests from Supabase.';
       supportLoaded = true;
     }
     return supportList;
+  }
+
+  async function ensureDashMetricsLoaded(force = false) {
+    if (dashMetricsLoaded && !force) return dashMetrics;
+    try {
+      dashMetrics = Store.loadDashboardMetrics ? await Store.loadDashboardMetrics() : null;
+      dashMetricsLoaded = true;
+    } catch {
+      dashMetricsLoaded = true;
+    }
+    return dashMetrics;
   }
 
   /* ---------- Dashboard ---------- */
@@ -343,7 +412,7 @@
     const low = P.filter((p) => p.stock > 0 && p.stock <= (Number(p.lowStockAt) || lowAt()));
     const value = P.reduce((a, p) => a + (p.price || 0) * Math.max(0, p.stock || 0), 0);
     const units = P.reduce((a, p) => a + Math.max(0, p.stock || 0), 0);
-    const needsSeed = Store.mode === 'firebase' && Store.needsSeed();
+    const dm = dashMetrics || { totalCustomers: customers.length, activeToday: 0, activeLast7Days: 0, totalLogins: 0, pendingPaymentApprovals: 0, openSupportTickets: 0 };
     const ec = EC();
     const st = ec ? ec.computeOrderStats(orders) : {
       totalOrders: orders.length, newOrders: 0, pendingPayment: 0, confirmed: 0,
@@ -352,18 +421,17 @@
 
     m.innerHTML = top(
       'Dashboard',
-      'Yida Computers · By Intus Infotech — live catalog & orders overview.',
+      'Yida Computers · By Intus Infotech — live Supabase catalog, customers & orders overview.',
       `<a class="btn btn-sm" href="./" target="_blank" rel="noopener">Open store ↗</a>
        <button type="button" class="btn btn-sm" data-view="orders">${icon('cart')} Orders (${orders.length})</button>
        <button type="button" class="btn btn-sm" data-view="bulk">${icon('upload')} Bulk import</button>
        <button type="button" class="btn btn-sm btn-primary" data-new>${icon('plus')} Add product</button>`,
-    ) +
-      (needsSeed ? `<div class="panel" style="border-color:#fb641b;background:#fff8f5"><h2>Initialize empty Firestore database</h2><p class="hint">Your Firestore database has no storeConfig yet. Publish the initial catalog once using safe chunked writes.</p><button type="button" class="btn btn-primary" id="seedFbBtn" style="margin-top:10px">${icon('database')} Initialize Firestore catalog</button></div>` : '') + `
+    ) + `
       <div class="stats">
         <div class="stat">${icon('database')}<small>Total Sales (Verified)</small><b>${fmt(st.verifiedSales)}</b><small style="letter-spacing:0;text-transform:none">From verified payments only</small></div>
-        <div class="stat">${icon('laptop')}<small>Total products</small><b>${P.length}</b><small style="letter-spacing:0;text-transform:none">${units} units · ${fmt(value)}</small></div>
-        <div class="stat bad">${icon('x')}<small>Out of stock</small><b>${out.length}</b></div>
-        <div class="stat warn">${icon('bolt')}<small>Low stock</small><b>${low.length}</b></div>
+        <div class="stat">${icon('shield')}<small>Customers Logged In</small><b>${dm.totalCustomers}</b><small style="letter-spacing:0;text-transform:none">${dm.activeToday} today · ${dm.activeLast7Days} this week · ${dm.totalLogins} logins</small></div>
+        <div class="stat warn">${icon('check')}<small>Pending Approvals</small><b>${dm.pendingPaymentApprovals}</b><small style="letter-spacing:0;text-transform:none">Payment proofs to verify</small></div>
+        <div class="stat">${icon('laptop')}<small>Products / Low / Out</small><b>${P.length}</b><small style="letter-spacing:0;text-transform:none">${units} units · ${low.length} low · ${out.length} out · ${fmt(value)}</small></div>
       </div>
       <div class="stats-orders">
         <div class="stat-mini"><small>Total Orders</small><b>${st.totalOrders}</b></div>
@@ -375,7 +443,7 @@
         <div class="stat-mini ok"><small>Delivered</small><b>${st.delivered}</b></div>
         <div class="stat-mini bad"><small>Cancelled</small><b>${st.cancelled}</b></div>
         <div class="stat-mini bad"><small>Return / Refund</small><b>${st.returnedRefunded}</b></div>
-        <div class="stat-mini ok"><small>Verified Revenue</small><b>${fmt(st.verifiedSales)}</b></div>
+        <div class="stat-mini ok"><small>Open Tickets</small><b>${dm.openSupportTickets}</b></div>
       </div>
       <div class="panel"><h2>Recent orders <button type="button" class="btn btn-sm" data-view="orders" style="margin-left:auto">View all orders</button></h2>
         ${ordersError ? `<p class="hint">${esc(ordersError)}</p>` : (orders.length ? `<div class="table-wrap"><table class="bulk-table"><thead><tr><th>Order ID</th><th>Customer</th><th>Total</th><th>Order Status</th><th>Payment</th><th>Date</th><th></th></tr></thead><tbody>
@@ -408,41 +476,22 @@
             : `<p class="hint">${supportLoaded ? 'No customer support tickets yet.' : 'Loading support tickets…'}</p>`)}
         </div>
       </div>
-      <div class="panel"><h2>Low stock &amp; out of stock alerts <small class="hint">Atomic transactional stock updates</small></h2>
+      <div class="panel"><h2>Low stock &amp; out of stock alerts <small class="hint">Atomic Postgres stock updates</small></h2>
         <div class="rows">${[...out, ...low].slice(0, 25).map(rowHTML).join('') || '<p class="hint">All products are well stocked.</p>'}</div></div>
       <div class="panel"><h2>Quick actions</h2><div style="display:flex;gap:10px;flex-wrap:wrap">
         <button type="button" class="btn" data-view="orders">${icon('cart')} Manage orders</button>
-        <button type="button" class="btn" data-view="payments">${icon('check')} UPI QR &amp; payment settings</button>
+        <button type="button" class="btn" data-view="payments">${icon('check')} Upload UPI QR &amp; payment settings</button>
         <button type="button" class="btn" data-view="products">${icon('laptop')} Manual catalog</button>
         <button type="button" class="btn" data-view="bulk">${icon('upload')} Bulk CSV / Excel / ZIP import</button>
         <button type="button" class="btn" data-view="banners">${icon('sparkles')} Banners</button>
-        <button type="button" class="btn" data-view="offers">${icon('tag')} Offers</button>
-        <button type="button" class="btn" data-view="customers">${icon('shield')} Customers</button>
+        <button type="button" class="btn" data-view="offers">${icon('tag')} Offers &amp; Coupons</button>
+        <button type="button" class="btn" data-view="customers">${icon('shield')} Customers (${dm.totalCustomers})</button>
         <button type="button" class="btn" data-view="support">${icon('wrench')} Support inbox</button>
         <button type="button" class="btn" data-view="backup">${icon('database')} Export backup</button></div></div>`;
 
-    if (!ordersLoaded) {
-      ensureOrdersLoaded().then(() => { if (view === 'dashboard') renderDash(m); });
-    }
-    if (!supportLoaded) {
-      ensureSupportLoaded().then(() => { if (view === 'dashboard') renderDash(m); });
-    }
-
-    const seedBtn = $('#seedFbBtn');
-    if (seedBtn) {
-      seedBtn.addEventListener('click', async () => {
-        seedBtn.disabled = true;
-        try {
-          await Store.seedToFirestore();
-          D = Store.get();
-          toast('Initial catalog published to Firebase Firestore', false, true);
-          render();
-        } catch (err) {
-          handleErr(err);
-          seedBtn.disabled = false;
-        }
-      });
-    }
+    if (!ordersLoaded) ensureOrdersLoaded().then(() => { if (view === 'dashboard') renderDash(m); });
+    if (!supportLoaded) ensureSupportLoaded().then(() => { if (view === 'dashboard') renderDash(m); });
+    if (!dashMetricsLoaded) ensureDashMetricsLoaded().then(() => { if (view === 'dashboard') renderDash(m); });
   }
 
   /* ---------- Manual Products & Stock (with SKU, filters & pagination) ---------- */
@@ -491,7 +540,7 @@
     const brands = [...new Set((D.products || []).map((p) => p.brand).filter(Boolean))].sort();
     m.innerHTML = top(
       'Products & stock',
-      `${D.products.length} products in Firestore. Individual edits & transactional stock updates go live immediately.`,
+      `${D.products.length} products in Supabase. Individual edits & transactional stock updates go live immediately.`,
       `<button type="button" class="btn btn-sm" data-view="bulk">${icon('upload')} Bulk import</button>
        <button type="button" class="btn btn-sm btn-primary" data-new>${icon('plus')} Add product</button>`,
     ) + `
@@ -672,7 +721,7 @@
         <label class="field full">Key highlights (comma separated)<input name="highlights" value="${esc((p.highlights || []).join(', '))}" placeholder="Ryzen 5, 16GB RAM, 512GB SSD, 15.6&quot; FHD"></label>
         <label class="field full">Full specs (one per line, "Name: value")<textarea name="specs" rows="5" placeholder="Processor: Intel Core i5-12450H&#10;RAM: 16 GB DDR5">${esc(Object.entries(p.specs || {}).map(([k, v]) => k + ': ' + v).join('\n'))}</textarea></label>
         <label class="field full">Description<textarea name="desc" rows="2" maxlength="2000">${esc(p.desc || '')}</textarea></label>
-        <div class="field full">Photos (<span id="imgCount">0</span> / 10) <span class="hint">First photo is main. Upload JPEG/PNG/WebP (max 2 MB, permanent Firebase Storage) or paste a safe https:// image link.</span>
+        <div class="field full">Photos (<span id="imgCount">0</span> / 10) <span class="hint">First photo is main. Upload JPEG/PNG/WebP (max 2 MB, Supabase Storage) or paste a safe https:// image link.</span>
           <div class="img-list" id="imgList"></div>
           <div class="img-add"><button type="button" class="btn btn-sm" id="upBtn">${icon('plus')} Upload photos</button><input type="url" id="imgUrl" placeholder="https://… image link"><button type="button" class="btn btn-sm" id="addUrl">Add link</button></div>
         </div>
@@ -686,7 +735,7 @@
     $('#reloadConflictBtn')?.addEventListener('click', async () => {
       D = await Store.refresh('conflict-reload');
       openEditor(edId);
-      toast('Loaded latest version from Firestore', false, true);
+      toast('Loaded latest version from Supabase', false, true);
     });
 
     const f = $('#edForm');
@@ -788,7 +837,7 @@
           const check = await iv.validateImageFile(f);
           if (!check.ok) { toast(check.error, true); continue; }
         }
-        toast('Uploading photo to Firebase Storage…');
+        toast('Uploading photo to Supabase Storage…');
         const blob = await compressToBlob(f, f.type);
         if (iv) {
           const blobCheck = await iv.validateImageFile(blob);
@@ -1072,7 +1121,7 @@
 
     m.innerHTML = top(
       'Bulk Catalog Import',
-      'Import or update products from CSV, Excel (.xlsx/.xls), or ZIP (sheet + product images) into the same live Firebase catalog.',
+      'Import or update products from CSV, Excel (.xlsx/.xls), or ZIP (sheet + product images) into the same live Supabase catalog.',
       `<button type="button" class="btn btn-sm" id="dlSampleBtn">${icon('database')} Sample CSV</button>
        ${bulk.fileName ? `<button type="button" class="btn btn-sm" id="clearBulkBtn">Start over</button>` : ''}`,
     ) + `
@@ -1190,7 +1239,7 @@
         </div>` : ''}
 
       <div class="panel">
-        <h2>Import history <small class="hint">Immutable audit trail stored in Firestore <code>importLogs</code></small></h2>
+        <h2>Import history <small class="hint">Immutable audit trail stored in Supabase <code>import_logs</code></small></h2>
         <div class="table-wrap">
           <table class="bulk-table" style="min-width:640px">
             <thead>
@@ -1309,7 +1358,7 @@
 
       const ok = await confirmDialog({
         title: 'Confirm bulk catalog import',
-        message: `Import ${selRows.length} selected product(s) from "${bulk.fileName}"?\n\n• New products to create: ${newN}\n• Existing products to merge non-destructively: ${updN}\n• ZIP images to upload to Firebase Storage: ${zipImgCount}\n\nNo existing products will be deleted and blank fields will not overwrite live data.`,
+        message: `Import ${selRows.length} selected product(s) from "${bulk.fileName}"?\n\n• New products to create: ${newN}\n• Existing products to merge non-destructively: ${updN}\n• ZIP images to upload to Supabase Storage: ${zipImgCount}\n\nNo existing products will be deleted and blank fields will not overwrite live data.`,
         okText: `Import ${selRows.length} products`,
       });
       if (!ok) return;
@@ -1348,7 +1397,7 @@
     });
   }
 
-  /* ---------- Categories (Individual Firestore CRUD) ---------- */
+  /* ---------- Categories (Individual Supabase CRUD) ---------- */
   function renderCats(m) {
     const count = (id) => D.products.filter((p) => p.category === id).length;
     m.innerHTML = top(
@@ -1443,7 +1492,7 @@
     }));
   }
 
-  /* ---------- Services (Individual Firestore CRUD) ---------- */
+  /* ---------- Services (Individual Supabase CRUD) ---------- */
   function renderServices(m) {
     m.innerHTML = top(
       'Services',
@@ -1547,6 +1596,14 @@
         ${F('shopName', 'Business name')}${F('shortName', 'Short name (header)')}
         ${F('brandSubtitle', 'Brand subtitle')}${F('firmName', 'Firm name')}
         ${F('gstin', 'GSTIN (shown in business/legal sections)', 'text', ' full')}
+        <div class="field full">Shop Logo (optional — uploaded directly to Supabase Storage)
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">
+            <input name="logoUrl" id="logoUrlInput" type="url" value="${esc(s.logoUrl || '')}" placeholder="https://... or upload logo image" style="flex:1;min-width:220px">
+            <button type="button" class="btn btn-sm" id="logoUploadBtn">${icon('upload')} Upload logo</button>
+            ${s.logoUrl ? `<button type="button" class="btn btn-sm" id="logoClearBtn">Clear</button>` : ''}
+          </div>
+          <div id="logoPrevBox" style="margin-top:8px">${s.logoUrl ? `<img src="${esc(safeImg(s.logoUrl))}" alt="Shop logo preview" style="max-height:48px;max-width:180px;object-fit:contain;border:1px solid #e0e0e0;border-radius:6px;padding:4px;background:#fff">` : '<span class="hint">No custom logo uploaded (using header text mark).</span>'}</div>
+        </div>
         <h2 class="full" style="margin-top:10px">Sales, Service &amp; WhatsApp contacts</h2>
         ${F('phone', 'Sales phone number', 'tel')}${F('servicePhone', 'Service phone number', 'tel')}
         ${F('whatsapp', 'Sales WhatsApp number (country code, digits only)', 'tel')}${F('whatsappCatalog', 'Official WhatsApp Catalog URL (https://wa.me/c/...)', 'url')}
@@ -1560,6 +1617,46 @@
         <div class="sticky-save full"><button class="btn btn-primary" type="submit">${icon('check')} Save business info</button></div>
       </form>`;
 
+    const updateLogoPreview = (url) => {
+      const box = $('#logoPrevBox');
+      if (!box) return;
+      if (!url) { box.innerHTML = '<span class="hint">No custom logo uploaded (using header text mark).</span>'; return; }
+      const iv = window.YidaImageValidation;
+      const check = iv ? iv.validateImageUrl(url, { allowRelative: false }) : { ok: /^https:\/\/[^\s<>"'`]+$/.test(url), url };
+      if (!check.ok) { box.innerHTML = `<span class="hint">${esc(check.error || 'Enter a valid https:// logo URL.')}</span>`; return; }
+      box.innerHTML = `<img src="${esc(check.url)}" alt="Shop logo preview" style="max-height:48px;max-width:180px;object-fit:contain;border:1px solid #e0e0e0;border-radius:6px;padding:4px;background:#fff">`;
+    };
+    $('#logoUrlInput')?.addEventListener('input', (e) => updateLogoPreview(e.target.value.trim()));
+    $('#logoClearBtn')?.addEventListener('click', () => {
+      if ($('#logoUrlInput')) $('#logoUrlInput').value = '';
+      updateLogoPreview('');
+    });
+    $('#logoUploadBtn')?.addEventListener('click', () => {
+      const fi = $('#logoFile');
+      if (!fi) return;
+      fi.onchange = async () => {
+        const file = fi.files && fi.files[0];
+        fi.value = '';
+        if (!file) return;
+        const btn = $('#logoUploadBtn');
+        const old = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = 'Uploading…';
+        try {
+          const uploaded = await Store.uploadStoreAsset(file, 'logo');
+          if ($('#logoUrlInput')) $('#logoUrlInput').value = uploaded.url;
+          updateLogoPreview(uploaded.url);
+          toast('Logo uploaded — click "Save business info" to apply live', false, true);
+        } catch (err) {
+          handleErr(err);
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = old;
+        }
+      };
+      fi.click();
+    });
+
     $('#setForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target;
@@ -1567,6 +1664,15 @@
       ['offerText', 'heroKicker', 'heroTitle', 'heroSub', 'shopName', 'shortName', 'brandSubtitle', 'firmName', 'phone', 'servicePhone', 'whatsappCatalog', 'address', 'mapQuery', 'timing', 'instagram'].forEach((k) => {
         next[k] = f[k].value.trim();
       });
+      const rawLogo = f.logoUrl ? f.logoUrl.value.trim() : '';
+      if (rawLogo) {
+        const iv = window.YidaImageValidation;
+        const check = iv ? iv.validateImageUrl(rawLogo, { allowRelative: false }) : { ok: /^https:\/\/[^\s<>"'`]+$/.test(rawLogo), url: rawLogo, error: 'Enter a valid https:// logo URL.' };
+        if (!check.ok) { toast(check.error || 'Enter a valid https:// logo URL.', true); return; }
+        next.logoUrl = check.url;
+      } else {
+        next.logoUrl = '';
+      }
       next.gstin = f.gstin.value.trim().toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 24);
       next.whatsapp = f.whatsapp.value.replace(/\D/g, '');
       if (next.whatsapp.length < 11) {
@@ -1606,12 +1712,25 @@
       if (ordStatus !== 'all' && o.status !== ordStatus) return false;
       if (ordPayStatus !== 'all' && o.paymentStatus !== ordPayStatus) return false;
       if (ordDate) {
-        const dStr = new Date(Number(o.createdAt) || 0).toISOString().slice(0, 10);
-        if (dStr !== ordDate) return false;
+        if (istDateKey(o.createdAt) !== ordDate) return false;
       }
       if (!q) return true;
       return [o.orderId, o.customerName, o.customerEmail, o.customerPhone, o.trackingNumber].join(' ').toLowerCase().includes(q);
     });
+  }
+
+  function orderRowsHtml(list) {
+    return list.map((o) => `<tr>
+      <td><b class="mono">${esc(o.orderId)}</b></td>
+      <td>${esc(o.customerName)}<br><small>${esc(o.customerPhone)} · ${esc(o.customerEmail)}</small></td>
+      <td>${(o.items || []).reduce((a, x) => a + (Number(x.qty) || 1), 0)} item(s)</td>
+      <td><b>${fmt(o.total)}</b></td>
+      <td>${esc(o.deliveryMethod)}</td>
+      <td>${ordBadge(o.status)}</td>
+      <td>${payBadge(o.paymentStatus)}</td>
+      <td>${esc(fmtDate(o.createdAt))}</td>
+      <td><button type="button" class="btn btn-sm btn-primary" data-openorder="${esc(o.orderId)}">Manage</button></td>
+    </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;color:#667085;padding:24px">${ordersLoaded ? 'No orders match your filters.' : 'Loading orders…'}</td></tr>`;
   }
 
   function renderOrders(m) {
@@ -1622,7 +1741,7 @@
 
     m.innerHTML = top(
       'Orders',
-      'Review customer orders, manually verify UPI UTR & receipts, update shipping status, and manage cancellations/refunds.',
+      'Review customer orders, view private UPI payment screenshots, approve/reject payments, ship, or cancel with auto stock restore.',
       `<button type="button" class="btn btn-sm" id="ordRefreshBtn">Refresh Orders</button>`,
     ) + `
       <div class="panel">
@@ -1631,24 +1750,12 @@
           <input id="ordSearch" type="search" placeholder="Search Order ID, name, email, phone, tracking #" value="${esc(ordQ)}">
           <select id="ordStatusF"><option value="all">All Order Statuses</option>${orderStatuses.map((s) => `<option value="${esc(s)}" ${ordStatus === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
           <select id="ordPayF"><option value="all">All Payment Statuses</option>${payStatuses.map((s) => `<option value="${esc(s)}" ${ordPayStatus === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
-          <input id="ordDateF" type="date" value="${esc(ordDate)}" aria-label="Filter by date">
+          <input id="ordDateF" type="date" value="${esc(ordDate)}" aria-label="Filter by IST date">
         </div>
         <div class="table-wrap">
           <table class="bulk-table">
             <thead><tr><th>Order ID</th><th>Customer</th><th>Items</th><th>Total</th><th>Method</th><th>Order Status</th><th>Payment</th><th>Date</th><th></th></tr></thead>
-            <tbody id="ordTableBody">
-              ${list.map((o) => `<tr>
-                <td><b class="mono">${esc(o.orderId)}</b></td>
-                <td>${esc(o.customerName)}<br><small>${esc(o.customerPhone)} · ${esc(o.customerEmail)}</small></td>
-                <td>${(o.items || []).reduce((a, x) => a + (Number(x.qty) || 1), 0)} item(s)</td>
-                <td><b>${fmt(o.total)}</b></td>
-                <td>${esc(o.deliveryMethod)}</td>
-                <td>${ordBadge(o.status)}</td>
-                <td>${payBadge(o.paymentStatus)}</td>
-                <td>${esc(fmtDate(o.createdAt))}</td>
-                <td><button type="button" class="btn btn-sm btn-primary" data-openorder="${esc(o.orderId)}">Open</button></td>
-              </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;color:#667085;padding:24px">${ordersLoaded ? 'No orders match your filters.' : 'Loading orders…'}</td></tr>`}
-            </tbody>
+            <tbody id="ordTableBody">${orderRowsHtml(list)}</tbody>
           </table>
         </div>
       </div>`;
@@ -1656,15 +1763,16 @@
     if (!ordersLoaded) {
       ensureOrdersLoaded().then(() => { if (view === 'orders') renderOrders(m); });
     }
+    const refill = () => { const tb = $('#ordTableBody'); if (tb) tb.innerHTML = orderRowsHtml(filteredOrders()); };
     $('#ordRefreshBtn')?.addEventListener('click', async () => {
       await ensureOrdersLoaded(true);
       toast('Orders refreshed', false, true);
       renderOrders(m);
     });
-    $('#ordSearch')?.addEventListener('input', (e) => { ordQ = e.target.value; renderOrders(m); const el = $('#ordSearch'); if (el) { el.focus(); el.setSelectionRange(ordQ.length, ordQ.length); } });
-    $('#ordStatusF')?.addEventListener('change', (e) => { ordStatus = e.target.value; renderOrders(m); });
-    $('#ordPayF')?.addEventListener('change', (e) => { ordPayStatus = e.target.value; renderOrders(m); });
-    $('#ordDateF')?.addEventListener('change', (e) => { ordDate = e.target.value; renderOrders(m); });
+    $('#ordSearch')?.addEventListener('input', (e) => { ordQ = e.target.value; refill(); });
+    $('#ordStatusF')?.addEventListener('change', (e) => { ordStatus = e.target.value; refill(); });
+    $('#ordPayF')?.addEventListener('change', (e) => { ordPayStatus = e.target.value; refill(); });
+    $('#ordDateF')?.addEventListener('change', (e) => { ordDate = e.target.value; refill(); });
   }
 
   async function openOrderModal(orderId) {
@@ -1691,8 +1799,8 @@
     const hasProofImg = Boolean(p.screenshotUrl && safeProofUrl && safeProofUrl !== 'favicon.svg');
 
     $('#editor').innerHTML = `
-      <h2 id="edTitle">Order ${esc(o.orderId)} <button type="button" class="btn btn-icon" data-edclose aria-label="Close">${icon('x')}</button></h2>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${ordBadge(o.status)} ${payBadge(p.status)} <span class="badge">${esc(o.deliveryMethod)}</span></div>
+      <h2 id="edTitle">Order ${esc(o.orderId)} <span style="display:inline-flex;gap:8px;align-items:center"><button type="button" class="btn btn-sm" id="ordPrintBtn">Print GST Receipt</button><button type="button" class="btn btn-icon" data-edclose aria-label="Close">${icon('x')}</button></span></h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${ordBadge(o.status)} ${payBadge(p.status)} <span class="badge">${esc(o.deliveryMethod)}</span>${o.stockRestored ? ' <span class="badge">Stock Restored</span>' : ''}</div>
       <div class="ord-grid">
         <div class="ord-box">
           <h3>Customer &amp; Delivery</h3>
@@ -1708,7 +1816,7 @@
           <p><b>Amount:</b> ${fmt(o.total)} · <b>UPI ID:</b> ${esc(p.upiId || '-')}</p>
           <p><b>UTR / Ref:</b> <span class="mono">${esc(p.utr || 'Not submitted')}</span></p>
           <p><b>Proof Status:</b> ${esc(p.screenshotStatus || 'none')}${p.verifiedBy ? ` · Verified by ${esc(p.verifiedBy)}` : ''}</p>
-          ${hasProofImg ? `<a href="${esc(safeExternalUrl(p.screenshotUrl))}" target="_blank" rel="noopener"><img src="${esc(safeProofUrl)}" alt="Payment screenshot" class="ord-proof-img"></a>` : '<p class="hint">No private screenshot uploaded.</p>'}
+          ${hasProofImg ? `<a href="${esc(safeExternalUrl(p.screenshotUrl))}" target="_blank" rel="noopener"><img src="${esc(safeProofUrl)}" alt="Payment screenshot" class="ord-proof-img"></a><div style="margin-top:6px"><a class="btn btn-sm" href="${esc(safeExternalUrl(p.screenshotUrl))}" target="_blank" rel="noopener">Open full screenshot</a></div>` : '<p class="hint">No private screenshot uploaded.</p>'}
           <label class="field" style="margin-top:8px">Verification Note<input id="payVerifyNote" value="${esc(p.adminNote || '')}" placeholder="e.g. Credited in bank statement"></label>
           <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
             <button type="button" class="btn btn-sm btn-primary" data-payact="Verified" ${p.status === 'Verified' || p.status === 'Refunded' ? 'disabled' : ''}>Verify Payment</button>
@@ -1723,7 +1831,7 @@
         <table class="ord-items-tbl"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>
           ${(o.items || []).map((it) => `<tr><td>${esc(it.name)}</td><td>${esc(it.sku || '-')}</td><td>${it.qty}</td><td>${fmt(it.price)}</td><td><b>${fmt(it.lineTotal || it.price * it.qty)}</b></td></tr>`).join('')}
         </tbody></table>
-        <p style="text-align:right;margin-top:6px">Subtotal: ${fmt(o.subtotal)} · Delivery: ${fmt(o.deliveryCharge)} · <b>Grand Total: ${fmt(o.total)}</b></p>
+        <p style="text-align:right;margin-top:6px">Subtotal: ${fmt(o.subtotal)}${Number(o.couponDiscount) > 0 ? ` · Coupon (${esc(o.couponCode || '')}): − ${fmt(o.couponDiscount)}` : ''} · Delivery: ${fmt(o.deliveryCharge)} · <b>Grand Total: ${fmt(o.total)}</b></p>
       </div>
 
       <form class="form ord-box" id="ordUpdateForm" style="margin-bottom:14px">
@@ -1735,7 +1843,7 @@
         <label class="field full">Courier Tracking URL (https://)<input name="trackingUrl" type="url" value="${esc(o.trackingUrl || '')}" placeholder="https://..."></label>
         <label class="field full">Cancel Reason (if setting Cancelled)<input name="cancelReason" value="${esc(o.cancelReason || '')}" placeholder="Optional reason"></label>
         <label class="field full">Admin Internal Note<textarea name="adminNote" rows="2">${esc(o.adminNote || '')}</textarea></label>
-        <label class="check full"><input type="checkbox" name="restoreStock"> Restore ordered item stock to catalog when cancelling</label>
+        <label class="check full"><input type="checkbox" name="restoreStock" ${o.stockRestored ? 'disabled' : ''}> ${o.stockRestored ? 'Ordered item stock was already restored once.' : 'Restore ordered item stock to catalog when cancelling'}</label>
         <div class="full" style="display:flex;gap:8px;justify-content:flex-end">
           <button type="button" class="btn" data-edclose>Close</button>
           <button type="submit" class="btn btn-primary" id="ordSaveBtn">${icon('check')} Save Order Updates</button>
@@ -1746,6 +1854,21 @@
         <h3>Order History Timeline</h3>
         <div class="ord-timeline">${events.map((ev) => `<div class="ord-tl-it"><b>${esc(ev.status)}</b><p>${esc(ev.note || '')}</p><small>${esc(fmtDate(ev.at))} · ${esc(ev.by || '')}</small></div>`).join('') || '<p class="hint">No history yet.</p>'}</div>
       </div>`;
+
+    $('#ordPrintBtn')?.addEventListener('click', () => {
+      const s = D.settings || {};
+      const w = window.open('', '_blank', 'width=820,height=900');
+      if (!w) { toast('Allow pop-ups to print GST receipt.', true); return; }
+      const rows = (o.items || []).map((it) => `<tr><td>${esc(it.name)}</td><td>${esc(it.sku || '-')}</td><td style="text-align:center">${Number(it.qty) || 1}</td><td style="text-align:right">${fmt(it.price)}</td><td style="text-align:right">${fmt(it.lineTotal || it.price * it.qty)}</td></tr>`).join('');
+      w.document.write(`<!doctype html><html><head><title>Invoice ${esc(o.orderId)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#111;max-width:780px;margin:0 auto}h1{margin:0;font-size:22px}.top{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:12px;margin-bottom:18px}table{width:100%;border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#f5f6f8;text-align:left}.tot{text-align:right;font-size:14px;line-height:1.7}.print-btn{margin-top:20px;padding:10px 16px;background:#2874f0;color:#fff;border:0;border-radius:6px;cursor:pointer}@media print{.print-btn{display:none}}</style></head><body>
+        <div class="top"><div><h1>${esc(s.shopName || 'Yida Computers')}</h1><div>${esc(s.brandSubtitle || 'Yida · By Intus Infotech')}</div><div>Firm: <b>${esc(s.firmName || 'Intus Infotech')}</b> · GSTIN: <b>${esc(s.gstin || '27ADEPW8378E1ZY')}</b></div><div>Sales: ${esc(s.phone || '9921949444')} · Service: ${esc(s.servicePhone || '9607949444')}</div>${s.address ? `<div>${esc(s.address)}</div>` : ''}</div><div style="text-align:right"><b>ORDER RECEIPT</b><div>Order ID: <b>${esc(o.orderId)}</b></div><div>Date: ${esc(fmtDate(o.createdAt))}</div><div>Status: ${esc(o.status)}</div><div>Payment: ${esc(p.status || o.paymentStatus)}</div>${p.utr ? `<div>UTR: <b>${esc(p.utr)}</b></div>` : ''}</div></div>
+        <div><b>Customer:</b> ${esc(o.customerName)} (${esc(o.customerPhone)}) ${o.customerEmail ? `· ${esc(o.customerEmail)}` : ''}<br><b>Method:</b> ${esc(o.deliveryMethod)}${o.shippingAddress ? `<br><b>Address:</b> ${esc(o.shippingAddress.line1)}${o.shippingAddress.landmark ? `, ${esc(o.shippingAddress.landmark)}` : ''}, ${esc(o.shippingAddress.city)}, ${esc(o.shippingAddress.state)} — ${esc(o.shippingAddress.pincode)}` : ''}</div>
+        <table><thead><tr><th>Product</th><th>SKU</th><th style="text-align:center">Qty</th><th style="text-align:right">Unit Price</th><th style="text-align:right">Amount</th></tr></thead><tbody>${rows}</tbody></table>
+        <div class="tot">Subtotal: ${fmt(o.subtotal)}${Number(o.couponDiscount) > 0 ? `<br>Coupon (${esc(o.couponCode || '')}): − ${fmt(o.couponDiscount)}` : ''}<br>Delivery: ${Number(o.deliveryCharge) > 0 ? fmt(o.deliveryCharge) : 'Free'}<br><b style="font-size:17px">Grand Total: ${fmt(o.total)}</b></div>
+        <p style="font-size:11.5px;color:#555;margin-top:24px">Computer-generated order receipt from ${esc(s.shopName || 'Yida Computers')} (${esc(s.firmName || 'Intus Infotech')}, GSTIN ${esc(s.gstin || '27ADEPW8378E1ZY')}).</p>
+        <button class="print-btn" onclick="window.print()">Print / Save as PDF</button></body></html>`);
+      w.document.close();
+    });
 
     $$('[data-payact]').forEach((b) => b.addEventListener('click', async () => {
       const decision = b.dataset.payact;
@@ -1801,42 +1924,84 @@
     if (ob) openOrderModal(ob.dataset.openorder);
   });
 
-  /* ---------- Payment & UPI QR Settings (/payment_settings/public) ---------- */
+  /* ---------- Payment & UPI QR Settings (/payment_settings) ---------- */
   async function renderPaymentSettings(m) {
     if (!paymentSettings) {
       m.innerHTML = top('Payment & QR settings', 'Loading payment configuration…');
       try { paymentSettings = await Store.loadPaymentSettings(); }
-      catch { paymentSettings = { enabled: false, upiId: '', payeeName: 'Yida Computers', qrImageUrl: '', instructions: '', deliveryCharge: 0, freeDeliveryAbove: 0, pickupInstructions: '' }; }
+      catch { paymentSettings = { enabled: false, upiId: '', payeeName: 'Yida Computers', qrImageUrl: '', qrImagePath: '', instructions: '', deliveryCharge: 0, freeDeliveryAbove: 0, pickupInstructions: '' }; }
     }
     const ps = paymentSettings;
     const qrSafe = ps.qrImageUrl ? safeImg(ps.qrImageUrl) : '';
     const hasQr = Boolean(ps.qrImageUrl && qrSafe && qrSafe !== 'favicon.svg');
 
-    m.innerHTML = top('Payment & UPI QR settings', 'Configure dynamic UPI QR code, payee details, delivery fee, and pickup instructions shown at checkout.') + `
+    m.innerHTML = top('Payment & UPI QR settings', 'Upload your UPI QR code directly, configure payee details, delivery fee, and pickup instructions shown at checkout.') + `
       <div class="safe-note" style="background:#f0f6ff;border-color:#bfdbfe;color:#1e40af">
-        <b>Firebase Spark Plan Note:</b> Because this project does not assume paid billing or Cloud Functions, payment screenshots use optional private Firebase Storage (<code>paymentProofs/{orderId}/{uid}/...</code>). If Storage is not yet enabled, customers can still submit their UTR reference ID safely and share the screenshot via Sales WhatsApp (9921949444).
+        <b>Supabase Private Proof Storage:</b> Customer UPI payment screenshots are stored privately in Supabase Storage (<code>payment-proofs/{uid}/{orderId}/...</code>) and can only be viewed by the order owner and verified admins via short-lived signed URLs.
       </div>
       <form class="panel form" id="paySetForm">
         <div class="toggle full"><span>Enable Online UPI Checkout<small>When enabled, customers see your UPI QR code and UTR submission form at checkout</small></span><label class="switch"><input type="checkbox" name="enabled" ${ps.enabled ? 'checked' : ''}><i></i><span class="sr">Enable UPI Checkout</span></label></div>
         <label class="field">UPI ID (VPA)<input name="upiId" value="${esc(ps.upiId || '')}" placeholder="e.g. yidacomputers@okaxis"></label>
         <label class="field">Payee Name<input name="payeeName" value="${esc(ps.payeeName || 'Yida Computers')}" placeholder="Yida Computers"></label>
-        <label class="field full">UPI QR Code Image URL (HTTPS only — JPEG/PNG/WebP)<input name="qrImageUrl" type="url" id="qrUrlInput" value="${esc(ps.qrImageUrl || '')}" placeholder="https://... hosted QR image URL"></label>
-        <div class="field full">Live QR Preview<div class="qr-prev-box" id="qrPrevBox">${hasQr ? `<img src="${esc(qrSafe)}" alt="UPI QR Preview">` : 'Paste a valid https:// QR image URL above to preview before saving'}</div></div>
+        <div class="field full">UPI QR Code Image (Upload JPEG/PNG/WebP directly or paste HTTPS URL)
+          <input type="hidden" name="qrImagePath" id="qrPathInput" value="${esc(ps.qrImagePath || '')}">
+          <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">
+            <input name="qrImageUrl" type="url" id="qrUrlInput" value="${esc(ps.qrImageUrl || '')}" placeholder="https://... or click Upload QR" style="flex:1;min-width:220px">
+            <button type="button" class="btn btn-sm" id="qrUploadBtn">${icon('upload')} Upload QR image</button>
+            ${ps.qrImageUrl ? `<button type="button" class="btn btn-sm" id="qrClearBtn">Clear</button>` : ''}
+          </div>
+        </div>
+        <div class="field full">Live QR Preview<div class="qr-prev-box" id="qrPrevBox">${hasQr ? `<img src="${esc(qrSafe)}" alt="UPI QR Preview">` : 'Upload a QR image or paste a valid https:// URL above to preview'}</div></div>
         <label class="field full">Customer Payment Instructions<textarea name="instructions" rows="2" placeholder="Scan the QR, pay the exact order total, and enter your 12-digit UTR number.">${esc(ps.instructions || '')}</textarea></label>
         <label class="field">Home Delivery Charge (₹)<input name="deliveryCharge" type="number" min="0" max="50000" value="${esc(ps.deliveryCharge ?? 0)}"></label>
-        <label class="field">Free Delivery Above (₹, 0 = disabled)<input name="freeDeliveryAbove" type="number" min="0" max="1000000" value="${esc(ps.freeDeliveryAbove ?? 0)}"></label>
+        <label class="field">Free Delivery Above (₹, 0 = disabled)<input name="freeDeliveryAbove" type="number" min="0" max="10000000" value="${esc(ps.freeDeliveryAbove ?? 0)}"></label>
         <label class="field full">Store Pickup Instructions<textarea name="pickupInstructions" rows="2" placeholder="Pick up your order after payment verification. Call Sales 9921949444 for pickup hours.">${esc(ps.pickupInstructions || '')}</textarea></label>
         <div class="sticky-save full"><button type="submit" class="btn btn-primary" id="paySetSaveBtn">${icon('check')} Save Payment &amp; QR Settings</button></div>
       </form>`;
 
-    $('#qrUrlInput')?.addEventListener('input', (e) => {
-      const val = e.target.value.trim();
+    const updateQrPreview = (val) => {
       const box = $('#qrPrevBox');
-      if (!val) { box.textContent = 'Paste a valid https:// QR image URL above to preview before saving'; return; }
+      if (!box) return;
+      if (!val) { box.textContent = 'Upload a QR image or paste a valid https:// URL above to preview'; return; }
       const iv = window.YidaImageValidation;
       const check = iv ? iv.validateImageUrl(val, { allowRelative: false }) : { ok: /^https:\/\/[^\s<>"'`]+$/.test(val), url: val };
       if (!check.ok) { box.textContent = check.error || 'Enter a safe https:// QR image URL.'; return; }
       box.innerHTML = `<img src="${esc(check.url)}" alt="UPI QR Preview">`;
+    };
+    $('#qrUrlInput')?.addEventListener('input', (e) => {
+      if ($('#qrPathInput')) $('#qrPathInput').value = '';
+      updateQrPreview(e.target.value.trim());
+    });
+    $('#qrClearBtn')?.addEventListener('click', () => {
+      if ($('#qrUrlInput')) $('#qrUrlInput').value = '';
+      if ($('#qrPathInput')) $('#qrPathInput').value = '';
+      updateQrPreview('');
+    });
+    $('#qrUploadBtn')?.addEventListener('click', () => {
+      const fi = $('#qrFile');
+      if (!fi) return;
+      fi.onchange = async () => {
+        const file = fi.files && fi.files[0];
+        fi.value = '';
+        if (!file) return;
+        const btn = $('#qrUploadBtn');
+        const old = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = 'Uploading…';
+        try {
+          const uploaded = await Store.uploadStoreAsset(file, 'upi-qr');
+          if ($('#qrUrlInput')) $('#qrUrlInput').value = uploaded.url;
+          if ($('#qrPathInput')) $('#qrPathInput').value = uploaded.path || '';
+          updateQrPreview(uploaded.url);
+          toast('UPI QR uploaded — click "Save Payment & QR Settings" to apply live', false, true);
+        } catch (err) {
+          handleErr(err);
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = old;
+        }
+      };
+      fi.click();
     });
 
     $('#paySetForm')?.addEventListener('submit', async (e) => {
@@ -1861,6 +2026,7 @@
           upiId: upiCheck.upiId,
           payeeName: f.payeeName.value.trim() || 'Yida Computers',
           qrImageUrl: cleanQr,
+          qrImagePath: cleanQr ? (f.qrImagePath?.value.trim() || '') : '',
           instructions: f.instructions.value.trim(),
           deliveryCharge: Math.max(0, Math.round(Number(f.deliveryCharge.value) || 0)),
           freeDeliveryAbove: Math.max(0, Math.round(Number(f.freeDeliveryAbove.value) || 0)),
@@ -1878,15 +2044,22 @@
   /* ---------- Banners CRUD ---------- */
   function renderBanners(m) {
     const list = (D.banners || []).slice().sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
-    m.innerHTML = top('Banners', 'Manage promotional hero banners displayed on the storefront carousel.') + `
+    m.innerHTML = top('Banners', 'Upload promotional hero banner images directly or manage hero carousel slides.') + `
       <div class="panel"><h2>Add new banner</h2>
         <form id="bnAddForm" class="adm-inline-form">
           <label class="field">Title *<input name="title" required maxlength="120" placeholder="Festive Laptop Sale"></label>
           <label class="field">Kicker / Tag<input name="kicker" maxlength="60" placeholder="LIMITED OFFER"></label>
           <label class="field full">Subtitle<input name="subtitle" maxlength="240" placeholder="Up to 25% off gaming & business laptops."></label>
-          <label class="field">Image URL (https:// or img/...)<input name="image" maxlength="1000" placeholder="https://... or leave blank for hero video"></label>
-          <label class="field">Link URL (#shop, #deals, https://...)<input name="href" maxlength="300" value="#shop"></label>
-          <label class="field">Button text<input name="cta" maxlength="40" value="Shop now"></label>
+          <div class="field full">Banner Image (upload directly or paste HTTPS / img/... URL)
+            <input type="hidden" name="imagePath" id="bnImagePath" value="">
+            <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-top:4px">
+              <input name="imageUrl" id="bnImageUrl" maxlength="1000" placeholder="https://... or click Upload banner" style="flex:1;min-width:220px">
+              <button type="button" class="btn btn-sm" id="bnUploadBtn">${icon('upload')} Upload banner</button>
+            </div>
+            <div id="bnPrevBox" style="margin-top:6px"></div>
+          </div>
+          <label class="field">Link URL (#shop, #deals, https://...)<input name="ctaHref" maxlength="300" value="#shop"></label>
+          <label class="field">Button text<input name="ctaLabel" maxlength="40" value="Shop now"></label>
           <label class="field">Background hex color<input name="bgColor" maxlength="20" value="#0f4cc4"></label>
           <label class="field">Sort order<input name="sortOrder" type="number" min="0" value="${list.length}"></label>
           <label class="field" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input name="active" type="checkbox" checked> Active on storefront</label>
@@ -1894,28 +2067,73 @@
         </form>
       </div>
       <div class="panel"><h2>Active &amp; saved banners (${list.length})</h2>
-        <div class="adm-grid-cards">${list.map((b) => `<div class="adm-item-card">
-          ${b.image ? `<img class="adm-bn-thumb" src="${esc(safeImg(b.image))}" alt="">` : `<div class="adm-bn-thumb" style="background:${esc(b.bgColor || '#0f4cc4')};display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700">Hero Video Slide</div>`}
+        <div class="adm-grid-cards">${list.map((b) => {
+          const img = b.imageUrl || b.image || '';
+          const href = b.ctaHref || b.href || '#shop';
+          const cta = b.ctaLabel || b.cta || 'Shop now';
+          return `<div class="adm-item-card">
+          ${img ? `<img class="adm-bn-thumb" src="${esc(safeImg(img))}" alt="">` : `<div class="adm-bn-thumb" style="background:${esc(b.bgColor || '#0f4cc4')};display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700">Hero Video Slide</div>`}
           <div class="adm-card-head"><h3>${esc(b.title)}</h3><span class="sr-badge ${b.active === false ? 'sr-st-closed' : 'sr-st-resolved'}">${b.active === false ? 'Hidden' : 'Active'}</span></div>
           <p>${esc(b.subtitle || '')}</p>
-          <small style="color:#667085">Link: ${esc(b.href || '#shop')} · Order: ${Number(b.sortOrder) || 0}</small>
+          <small style="color:#667085">CTA: ${esc(cta)} · Link: ${esc(href)} · Order: ${Number(b.sortOrder) || 0}</small>
           <div class="adm-card-acts">
             <button type="button" class="btn btn-sm" data-bntog="${esc(b.id)}">${b.active === false ? 'Activate' : 'Hide'}</button>
             <button type="button" class="btn btn-sm btn-danger" data-bndel="${esc(b.id)}">Delete</button>
           </div>
-        </div>`).join('') || '<p class="hint">No custom banners yet. The storefront currently displays the default hero video slide.</p>'}</div>
+        </div>`;
+        }).join('') || '<p class="hint">No custom banners yet. The storefront currently displays the default hero video slide.</p>'}</div>
       </div>`;
+
+    const updateBnPrev = (url) => {
+      const box = $('#bnPrevBox');
+      if (!box) return;
+      if (!url) { box.innerHTML = ''; return; }
+      box.innerHTML = `<img src="${esc(safeImg(url))}" alt="Banner preview" style="max-height:90px;max-width:100%;object-fit:cover;border-radius:6px;border:1px solid #e0e0e0">`;
+    };
+    $('#bnImageUrl')?.addEventListener('input', (e) => {
+      if ($('#bnImagePath')) $('#bnImagePath').value = '';
+      updateBnPrev(e.target.value.trim());
+    });
+    $('#bnUploadBtn')?.addEventListener('click', () => {
+      const fi = $('#bannerFile');
+      if (!fi) return;
+      fi.onchange = async () => {
+        const file = fi.files && fi.files[0];
+        fi.value = '';
+        if (!file) return;
+        const btn = $('#bnUploadBtn');
+        const old = btn.innerHTML;
+        btn.disabled = true;
+        btn.textContent = 'Uploading…';
+        try {
+          const uploaded = await Store.uploadStoreAsset(file, 'banners');
+          if ($('#bnImageUrl')) $('#bnImageUrl').value = uploaded.url;
+          if ($('#bnImagePath')) $('#bnImagePath').value = uploaded.path || '';
+          updateBnPrev(uploaded.url);
+          toast('Banner image uploaded — click "Save banner" to publish', false, true);
+        } catch (err) {
+          handleErr(err);
+        } finally {
+          btn.disabled = false;
+          btn.innerHTML = old;
+        }
+      };
+      fi.click();
+    });
+
     $('#bnAddForm').addEventListener('submit', async (e) => {
       e.preventDefault();
       const f = e.target;
+      const imageUrl = f.imageUrl.value.trim();
       try {
         await Store.saveBanner({
           title: f.title.value.trim(),
           kicker: f.kicker.value.trim(),
           subtitle: f.subtitle.value.trim(),
-          image: f.image.value.trim(),
-          href: f.href.value.trim() || '#shop',
-          cta: f.cta.value.trim() || 'Shop now',
+          imageUrl,
+          imagePath: imageUrl ? (f.imagePath?.value.trim() || '') : '',
+          ctaHref: f.ctaHref.value.trim() || '#shop',
+          ctaLabel: f.ctaLabel.value.trim() || 'Shop now',
           bgColor: f.bgColor.value.trim() || '#0f4cc4',
           sortOrder: Number(f.sortOrder.value) || 0,
           active: f.active.checked,
@@ -1936,7 +2154,7 @@
       } catch (err) { handleErr(err); }
     }));
     $$('[data-bndel]', m).forEach((btn) => btn.addEventListener('click', async () => {
-      const ok = await confirmDialog({ title: 'Delete banner?', message: 'Remove this banner from Firestore?', okText: 'Delete', danger: true });
+      const ok = await confirmDialog({ title: 'Delete banner?', message: 'Remove this banner from Supabase?', okText: 'Delete', danger: true });
       if (!ok) return;
       try {
         await Store.deleteBanner(btn.dataset.bndel);
@@ -2006,7 +2224,7 @@
       } catch (err) { handleErr(err); }
     }));
     $$('[data-ofdel]', m).forEach((btn) => btn.addEventListener('click', async () => {
-      const ok = await confirmDialog({ title: 'Delete offer?', message: 'Remove this offer card from Firestore?', okText: 'Delete', danger: true });
+      const ok = await confirmDialog({ title: 'Delete offer?', message: 'Remove this offer card from Supabase?', okText: 'Delete', danger: true });
       if (!ok) return;
       try {
         await Store.deleteOffer(btn.dataset.ofdel);
@@ -2061,32 +2279,42 @@
   /* ---------- Customers Directory ---------- */
   async function renderCustomers(m) {
     if (!customersLoaded || !ordersLoaded) {
-      m.innerHTML = top('Customers', 'Customer accounts and purchase history.') + '<div class="panel"><p class="hint">Loading customers…</p></div>';
+      m.innerHTML = top('Customers', 'Customer accounts, login counts, and purchase history.') + '<div class="panel"><p class="hint">Loading customers…</p></div>';
       await Promise.all([ensureCustomersLoaded(), ensureOrdersLoaded()]);
     }
-    const q = custSearch.trim().toLowerCase();
-    const rows = customers.filter((c) => !q || `${c.name || ''} ${c.email || ''} ${c.phone || ''}`.toLowerCase().includes(q));
     const ordersByCust = new Map();
     orders.forEach((o) => {
       if (!o || !o.customerId) return;
       if (!ordersByCust.has(o.customerId)) ordersByCust.set(o.customerId, []);
       ordersByCust.get(o.customerId).push(o);
     });
+    const totalLogins = customers.reduce((sum, c) => sum + (Number(c.loginCount) || 1), 0);
+    const buildRowsHtml = () => {
+      const q = custSearch.trim().toLowerCase();
+      const rows = customers.filter((c) => !q || `${c.name || ''} ${c.email || ''} ${c.phone || ''}`.toLowerCase().includes(q));
+      if (!rows.length) return `<tr><td colspan="7" style="text-align:center;color:#667085;padding:24px">No matching customers found.</td></tr>`;
+      return rows.map((c) => {
+        const co = ordersByCust.get(c.uid) || [];
+        const spend = co.filter((o) => !['Cancelled', 'Refunded'].includes(o.status)).reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+        return `<tr><td><b>${esc(c.name || 'Customer')}</b><br><small>${esc(c.email || '')}</small></td><td>${esc(c.phone || '—')}</td><td><b>${Number(c.loginCount) || 1}</b></td><td>${esc(fmtDate(c.lastLoginAt || c.updatedAt))}</td><td>${co.length}</td><td><b>${fmt(spend)}</b></td><td><button type="button" class="btn btn-sm" data-custhist="${esc(c.uid)}">History</button></td></tr>`;
+      }).join('');
+    };
 
-    m.innerHTML = top('Customers', `${customers.length} registered customer(s) in Firestore.`, `<button type="button" class="btn btn-sm" id="custRefreshBtn">Refresh</button>`) + `
+    m.innerHTML = top('Customers', `${customers.length} registered customer(s) in Supabase · ${totalLogins} total login(s).`, `<button type="button" class="btn btn-sm" id="custRefreshBtn">Refresh</button>`) + `
       <div class="filters-row"><label class="search">${icon('search')}<input id="custQ" type="search" placeholder="Search name, email, or phone" value="${esc(custSearch)}"></label></div>
       <div class="panel">
-        ${customersError ? `<p class="hint">${esc(customersError)}</p>` : (rows.length ? `<div class="table-wrap"><table class="bulk-table"><thead><tr><th>Customer</th><th>Phone</th><th>Orders</th><th>Total Spend</th><th>Last Updated</th><th></th></tr></thead><tbody>
-          ${rows.map((c) => {
-            const co = ordersByCust.get(c.uid) || [];
-            const spend = co.filter((o) => !['Cancelled', 'Refunded'].includes(o.status)).reduce((sum, o) => sum + (Number(o.total) || 0), 0);
-            return `<tr><td><b>${esc(c.name || 'Customer')}</b><br><small>${esc(c.email || '')}</small></td><td>${esc(c.phone || '—')}</td><td>${co.length}</td><td><b>${fmt(spend)}</b></td><td>${esc(fmtDate(c.updatedAt))}</td><td><button type="button" class="btn btn-sm" data-custhist="${esc(c.uid)}">History</button></td></tr>`;
-          }).join('')}
-        </tbody></table></div>` : '<p class="hint">No matching customers found.</p>')}
+        ${customersError ? `<p class="hint">${esc(customersError)}</p>` : `<div class="table-wrap"><table class="bulk-table"><thead><tr><th>Customer</th><th>Phone</th><th>Logins</th><th>Last Login</th><th>Orders</th><th>Total Spend</th><th></th></tr></thead><tbody id="custTableBody">${buildRowsHtml()}</tbody></table></div>`}
       </div>`;
+
     $('#custRefreshBtn')?.addEventListener('click', async () => { await Promise.all([ensureCustomersLoaded(true), ensureOrdersLoaded(true)]); renderCustomers(m); });
-    $('#custQ')?.addEventListener('input', (e) => { custSearch = e.target.value; renderCustomers(m); });
-    $$('[data-custhist]', m).forEach((btn) => btn.addEventListener('click', () => {
+    $('#custQ')?.addEventListener('input', (e) => {
+      custSearch = e.target.value;
+      const tb = $('#custTableBody');
+      if (tb) tb.innerHTML = buildRowsHtml();
+    });
+    $('#custTableBody')?.addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-custhist]');
+      if (!btn) return;
       const c = customers.find((x) => x.uid === btn.dataset.custhist);
       const co = ordersByCust.get(btn.dataset.custhist) || [];
       if (!c) return;
@@ -2094,12 +2322,12 @@
       ov.className = 'cust-hist-modal';
       ov.innerHTML = `<div class="cust-hist-card">
         <div class="adm-card-head"><h2 style="margin:0">${esc(c.name || 'Customer')}</h2><button type="button" class="btn btn-sm" data-chclose>Close</button></div>
-        <p class="hint" style="margin:6px 0 12px">${esc(c.email || '')} ${c.phone ? `· ${esc(c.phone)}` : ''}</p>
+        <p class="hint" style="margin:6px 0 12px">${esc(c.email || '')} ${c.phone ? `· ${esc(c.phone)}` : ''} · <b>${Number(c.loginCount) || 1} login(s)</b> · Last login: ${esc(fmtDate(c.lastLoginAt || c.updatedAt))}</p>
         ${co.length ? `<table class="ord-items-tbl"><thead><tr><th>Order</th><th>Total</th><th>Status</th><th>Payment</th><th>Date</th></tr></thead><tbody>${co.map((o) => `<tr><td><b class="mono">${esc(o.orderId)}</b></td><td>${fmt(o.total)}</td><td>${ordBadge(o.status)}</td><td>${payBadge(o.paymentStatus)}</td><td>${esc(fmtDate(o.createdAt))}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders placed by this customer yet.</p>'}
       </div>`;
       ov.addEventListener('click', (ev) => { if (ev.target === ov || ev.target.closest('[data-chclose]')) ov.remove(); });
       document.body.appendChild(ov);
-    }));
+    });
   }
 
   /* ---------- Support Requests Inbox ---------- */
@@ -2151,9 +2379,9 @@
     const u = Store.currentUser();
     m.innerHTML = top('Backup & security', 'Export full snapshots and merge products non-destructively.') + `
       <div class="panel"><h2>Admin authentication</h2>
-        <p class="hint">Signed in via <b>Firebase Google Sign-In</b> (${esc(u ? u.email : 'Authorized admin')}). Customer Email/Password accounts can never access Admin operations. All catalog writes, order updates, and payment verifications are strictly enforced by Firestore &amp; Storage security rules.</p></div>
+        <p class="hint">Signed in via <b>Supabase Auth</b> (${esc(u ? u.email : 'Authorized admin')}). Admin privileges are strictly verified in PostgreSQL (<code>public.admins</code> + confirmed email) via Row Level Security and private Storage policies. Customers can never access Admin operations.</p></div>
       <div class="panel"><h2>Catalog backup</h2>
-        <p class="hint">Download all products, categories, services, and shop info as a JSON snapshot. Importing a JSON backup merges products safely without deleting any existing catalog items.</p>
+        <p class="hint">Download all products, categories, services, banners, offers, reviews, and shop info as a JSON snapshot. Importing a JSON backup merges products safely without deleting any existing catalog items, and preserves specs, highlights, images, low-stock alerts, and active visibility flags.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
           <button type="button" class="btn btn-primary" id="exportBtn">${icon('database')} Export backup (.json)</button>
           <button type="button" class="btn" id="importBtn">${icon('upload')} Merge products from JSON backup</button>
@@ -2188,7 +2416,8 @@
         throw new Error('This file is not a valid YIDA Computers backup JSON.');
       }
 
-      const rawRows = parsed.products.slice(0, eng.MAX_IMPORT_ROWS || 5000).map((p, idx) => ({
+      const srcList = parsed.products.slice(0, eng.MAX_IMPORT_ROWS || 5000);
+      const rawRows = srcList.map((p, idx) => ({
         rowNumber: idx + 1,
         cells: {
           id: p.id || '',
@@ -2203,8 +2432,8 @@
           ram: p.ram ?? '',
           ssd: p.ssd ?? '',
           tags: Array.isArray(p.tags) ? p.tags.join(',') : '',
-          highlights: Array.isArray(p.highlights) ? p.highlights.join(',') : '',
-          images: Array.isArray(p.images) ? p.images.join(',') : '',
+          highlights: Array.isArray(p.highlights) ? p.highlights.join('||') : '',
+          images: Array.isArray(p.images) ? p.images.join('||') : '',
         },
       }));
       const mapping = {
@@ -2217,6 +2446,34 @@
         mapping,
         existingProducts: D.products || [],
         existingCategories: D.categories || [],
+      });
+
+      // Preserve exact arrays/objects lost by flat spreadsheet parsing (specs, highlights, images, lowStockAt, active)
+      preview.rows.forEach((row) => {
+        const orig = srcList[row.rowNumber - 1];
+        if (!orig || !row.product) return;
+        if (orig.specs && typeof orig.specs === 'object' && !Array.isArray(orig.specs)) {
+          row.product.specs = { ...orig.specs };
+        }
+        if (Array.isArray(orig.highlights)) {
+          row.product.highlights = orig.highlights.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 20);
+        }
+        if (Array.isArray(orig.images)) {
+          const iv = window.YidaImageValidation;
+          row.product.images = orig.images
+            .map((u) => String(u || '').trim())
+            .filter(Boolean)
+            .map((u) => (iv ? iv.validateImageUrl(u, { allowRelative: true }) : { ok: true, url: u }))
+            .filter((r) => r.ok)
+            .map((r) => r.url)
+            .slice(0, 10);
+        }
+        if (orig.lowStockAt != null && Number.isFinite(Number(orig.lowStockAt))) {
+          row.product.lowStockAt = Math.max(0, Math.floor(Number(orig.lowStockAt)));
+        }
+        if (typeof orig.active === 'boolean') {
+          row.product.active = orig.active;
+        }
       });
 
       const ok = await confirmDialog({
@@ -2246,13 +2503,13 @@
     try {
       D = await Store.init();
     } catch (e) {
-      resetAdminUi((e && e.message) || 'Could not initialize Firebase. Check your connection and refresh.');
+      resetAdminUi((e && e.message) || 'Could not initialize Supabase. Check your connection and refresh.');
       return;
     }
 
     Store.onAuthChange(({ isAdmin, reason }) => {
       if (!isAdmin && (reason === 'logout' || reason === 'unauthorized') && !$('#appView').hidden) {
-        resetAdminUi('Your admin session ended. Sign in with Google again.');
+        resetAdminUi('Your admin session ended. Please sign in again.');
       }
     });
 

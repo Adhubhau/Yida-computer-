@@ -22,14 +22,20 @@
 
     <div id="stepLoading" class="auth-loading">
       <div class="auth-spinner" aria-hidden="true"></div>
-      <p>Checking Google Admin session…</p>
+      <p>Checking Supabase Admin session…</p>
     </div>
 
     <div id="stepGoogle" hidden>
-      <div class="auth-step-label">Google Admin Sign-In</div>
-      <h1 id="loginTitle">Catalog Admin</h1>
-      <p>Sign in with your authorized Yida Computers Google account to manage inventory, pricing, photos, and bulk imports.</p>
-      <button class="btn btn-primary google-btn" type="button" id="googleBtn">
+      <div class="auth-step-label">Authorized Admin Sign-In</div>
+      <h1 id="loginTitle">Yida Admin Panel</h1>
+      <p>Sign in with your authorized Yida Computers admin account to manage products, QR codes, banners, customers, orders &amp; payments.</p>
+      <form id="adminEmailForm" style="display:flex;flex-direction:column;gap:10px;text-align:left;margin-top:14px">
+        <label class="field">Admin Email<input id="admEmail" name="email" type="email" required autocomplete="email" placeholder="adhwaryurajvaidya6@gmail.com"></label>
+        <label class="field">Password<input id="admPass" name="password" type="password" required minlength="6" autocomplete="current-password" placeholder="Enter your password"></label>
+        <button class="btn btn-primary" type="submit" id="admEmailBtn" style="width:100%;justify-content:center">Sign in to Admin Panel</button>
+      </form>
+      <div style="margin:12px 0;font-size:12px;color:#667085;text-align:center">OR</div>
+      <button class="btn google-btn" type="button" id="googleBtn" style="width:100%;justify-content:center">
         <svg class="icon" aria-hidden="true"><use href="#i-shield"/></svg>
         <span id="googleBtnText">Continue with Google</span>
       </button>
@@ -37,7 +43,7 @@
 
     <div class="err" id="lErr" role="alert" aria-live="polite"></div>
 
-    <p class="note" id="lNote">Protected by Firebase Google Authentication and strict Firestore &amp; Storage admin security rules. Yida Computers · Intus Infotech.</p>
+    <p class="note" id="lNote">Protected by Supabase Authentication, PostgreSQL Row Level Security (RLS), and private Storage buckets. Yida Computers · Intus Infotech.</p>
     <a class="hint" href="./">← Back to the store</a>
   </div>
 </section>
@@ -74,13 +80,16 @@
 <input type="file" id="importFile" accept="application/json,.json" hidden>
 <input type="file" id="bulkFile" accept=".csv,.xlsx,.xls,.zip,text/csv,application/zip,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" hidden>
 <input type="file" id="imgFile" accept="image/jpeg,image/png,image/webp" multiple hidden>
+<input type="file" id="qrFile" accept="image/jpeg,image/png,image/webp" hidden>
+<input type="file" id="bannerFile" accept="image/jpeg,image/png,image/webp" hidden>
+<input type="file" id="logoFile" accept="image/jpeg,image/png,image/webp" hidden>
 
-<script src="data/seed.js?v=16" defer></script>
+<script src="data/seed.js?v=17" defer></script>
 <script src="js/vendor/xlsx.full.min.js?v=0.20.3" defer></script>
-<script type="module" src="js/ecommerce-engine.js?v=16"></script>
-<script type="module" src="js/bulk-import-engine.js?v=16"></script>
-<script type="module" src="js/firebase-client.js?v=16"></script>
-<script src="js/store.js?v=16" defer></script>
-<script src="js/admin.js?v=16" defer></script>
+<script type="module" src="js/ecommerce-engine.js?v=17"></script>
+<script type="module" src="js/bulk-import-engine.js?v=17"></script>
+<script type="module" src="js/supabase-adapter.js?v=17"></script>
+<script src="js/store.js?v=17" defer></script>
+<script src="js/admin.js?v=17" defer></script>
 </body>
 </html>

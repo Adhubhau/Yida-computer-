@@ -21,6 +21,9 @@ const ALLOWED_PUBLIC_FILES = new Set([
   '/manifest.webmanifest',
   '/sw.js',
   '/og.png',
+  '/robots.txt',
+  '/sitemap.xml',
+  '/404.html',
   '/firebase-applet-config.json',
   '/data/seed.js',
 ]);
@@ -55,13 +58,13 @@ function buildCsp() {
     : "frame-ancestors 'self' https://aistudio.google.com https://*.usercontent.goog https://*.google.com";
   return [
     "default-src 'self'",
-    "script-src 'self' https://www.gstatic.com https://apis.google.com",
+    "script-src 'self' https://cdn.jsdelivr.net https://www.gstatic.com https://apis.google.com",
     "style-src 'self' 'unsafe-inline'",
     "img-src 'self' https: data: blob:",
     "media-src 'self'",
     "font-src 'self'",
-    "connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://*.firebasestorage.app https://*.supabase.co wss://*.supabase.co wss://*.firebaseio.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.googleapis.com",
-    "frame-src 'self' https://www.google.com https://*.firebaseapp.com https://accounts.google.com",
+    "connect-src 'self' https://*.supabase.co wss://*.supabase.co https://*.googleapis.com https://cdn.jsdelivr.net",
+    "frame-src 'self' https://www.google.com https://accounts.google.com",
     "object-src 'none'",
     "base-uri 'self'",
     "form-action 'self'",

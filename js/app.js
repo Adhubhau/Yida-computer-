@@ -50,6 +50,9 @@
   let ckAddrId = '';
   let ckFile = null;
   let ckFilePreviewUrl = '';
+  let ckCoupon = '';
+  let ckCouponInfo = null;
+  let ckDraft = { name: '', phone: '', fullName: '', line1: '', landmark: '', city: '', state: 'Maharashtra', pincode: '', utr: '' };
   let trackOrderId = '';
   let trackBundle = null;
   let trackLoading = false;
@@ -61,8 +64,9 @@
   const orderBadge = (s) => `<span class="ec-badge ec-st-${esc(slugCls(s))}">${esc(s || 'Pending')}</span>`;
   const payBadge = (s) => `<span class="ec-badge ec-pay-${esc(slugCls(s))}">${esc(s === 'Submitted' ? 'PENDING VERIFICATION' : (s || 'Pending'))}</span>`;
   const fmtDate = (ms) => {
-    const d = typeof ms === 'string' ? new Date(ms) : new Date(Number(ms) || Date.now());
-    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+    if (!ms) return '—';
+    const d = typeof ms === 'string' ? new Date(ms) : new Date(Number(ms));
+    return Number.isNaN(d.getTime()) ? '—' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
   };
 
   const S = () => D.settings || {};
@@ -1094,6 +1098,10 @@
           showMsg('Password reset link sent! Check your email inbox.', true);
         } else if (isReg) {
           const res = await Store.registerCustomer({ name: f.name.value, email: f.email.value, password: f.password.value, phone: f.phone.value });
+          if (res?.needsEmailConfirm) {
+            showMsg(res.message || 'Check your email inbox to confirm your account, then sign in.', true);
+            return;
+          }
           await syncCustomerStateOnAuth({ profile: res?.profile });
           toast('Account created!', { iconName: 'check' });
           renderAccount();
@@ -1115,6 +1123,7 @@
       msgEl.innerHTML = '';
       try {
         const res = await Store.loginCustomerGoogle();
+        if (res?.redirecting) return;
         await syncCustomerStateOnAuth({ profile: res?.profile });
         toast('Signed in with Google', { iconName: 'check' });
         renderAccount();
@@ -1286,7 +1295,7 @@
               custProfile = await Store.saveCustomerProfile({ addresses: cur });
               toast('Address removed', { iconName: 'check' });
               renderAccount();
-            } catch (err) { toast(err?.message || 'Could not remove address.', true); }
+            } catch (err) { toast(err?.message || 'Could not remove address.', { iconName: 'info' }); }
           });
         });
       }));
@@ -1368,6 +1377,20 @@
     }
   }
 
+  function captureCkDraft() {
+    const g = (id) => { const el = $(id); return el ? el.value : null; };
+    const vName = g('#ckName'); if (vName !== null) ckDraft.name = vName;
+    const vPhone = g('#ckPhone'); if (vPhone !== null) ckDraft.phone = vPhone;
+    const vFull = g('#ckFullName'); if (vFull !== null) ckDraft.fullName = vFull;
+    const vLine1 = g('#ckLine1'); if (vLine1 !== null) ckDraft.line1 = vLine1;
+    const vLand = g('#ckLandmark'); if (vLand !== null) ckDraft.landmark = vLand;
+    const vCity = g('#ckCity'); if (vCity !== null) ckDraft.city = vCity;
+    const vState = g('#ckState'); if (vState !== null) ckDraft.state = vState;
+    const vPin = g('#ckPin'); if (vPin !== null) ckDraft.pincode = vPin;
+    const vUtr = g('#ckUtr'); if (vUtr !== null) ckDraft.utr = vUtr;
+    const vCpn = g('#ckCouponIn'); if (vCpn !== null) ckCoupon = vCpn.trim().toUpperCase();
+  }
+
   /* ---------- Checkout (#checkout) ---------- */
   async function renderCheckout() {
     normalizeCart();
@@ -1393,8 +1416,12 @@
     const ec = EC();
     const subtotal = ok.reduce((a, x) => a + x.p.price * x.c.qty, 0);
     const mrpTotal = ok.reduce((a, x) => a + Math.max(x.p.mrp || 0, x.p.price) * x.c.qty, 0);
-    const delCharge = ec ? ec.calculateDeliveryCharge(subtotal, ckDelivery, ps) : 0;
-    const total = subtotal + delCharge;
+    const couponDisc = (ckCouponInfo && ckCouponInfo.ok && subtotal >= (Number(ckCouponInfo.minOrder) || 0))
+      ? Math.min(subtotal, Math.round(subtotal * (Number(ckCouponInfo.discountPercent) / 100)))
+      : 0;
+    const afterCoupon = Math.max(0, subtotal - couponDisc);
+    const delCharge = ec ? ec.calculateDeliveryCharge(afterCoupon, ckDelivery, ps) : 0;
+    const total = afterCoupon + delCharge;
     const addrs = Array.isArray(custProfile?.addresses) ? custProfile.addresses : [];
     const selAddr = addrs.find((a) => a.id === ckAddrId) || addrs[0] || null;
     if (selAddr && !ckAddrId) ckAddrId = selAddr.id;
@@ -1404,7 +1431,6 @@
 
     box.innerHTML = `<div class="ec-shell">
       <h1 style="font-size:21px;margin:0 0 12px">Checkout &amp; UPI Payment</h1>
-      ${Store.needsSeed() ? `<div class="ec-warn" style="margin-bottom:12px"><b>Store checkout setup pending:</b> Live Firestore catalog is not initialized yet. Online ordering will activate once the admin completes Firestore setup. Meanwhile you can inquire via Sales <a href="${esc(salesTelHref())}">${esc(salesPhoneText())}</a> or <a href="${esc(waCatalogUrl())}" target="_blank" rel="noopener">WhatsApp Catalog</a>.</div>` : ''}
       <div id="ckErr"></div>
       <div class="ec-ck-grid">
         <div>
@@ -1416,8 +1442,8 @@
             </div>
             ${ckDelivery === 'Store pickup' ? `<div class="ec-note">${esc(ps.pickupInstructions || `Pick up your order at ${shopName()}. Call Sales on ${salesPhoneText()} for store pickup timing.`)}</div>
             <div class="ec-form-row" style="margin-top:12px">
-              <label class="ec-field">Your Name *<input id="ckName" required value="${esc(custProfile?.name || u.displayName || '')}"></label>
-              <label class="ec-field">Mobile Number *<input id="ckPhone" required inputmode="tel" value="${esc(custProfile?.phone || '')}" placeholder="10-digit mobile"></label>
+              <label class="ec-field">Your Name *<input id="ckName" required value="${esc(ckDraft.name || custProfile?.name || u.displayName || '')}"></label>
+              <label class="ec-field">Mobile Number *<input id="ckPhone" required inputmode="tel" value="${esc(ckDraft.phone || custProfile?.phone || '')}" placeholder="10-digit mobile"></label>
             </div>` : `
               ${addrs.length ? `<div class="ec-addr-grid" style="margin-bottom:12px">${addrs.map((a) => `
                 <label class="ec-addr-card${ckAddrId === a.id ? ' sel' : ''}" style="cursor:pointer">
@@ -1430,26 +1456,26 @@
               </div>` : ''}
               <div id="ckNewAddr" ${(addrs.length && ckAddrId !== '__new__') ? 'hidden' : ''} class="ec-form">
                 <div class="ec-form-row">
-                  <label class="ec-field">Full Name *<input id="ckFullName" value="${esc(custProfile?.name || u.displayName || '')}"></label>
-                  <label class="ec-field">Mobile Number *<input id="ckPhone" inputmode="tel" value="${esc(custProfile?.phone || '')}" placeholder="10-digit mobile"></label>
+                  <label class="ec-field">Full Name *<input id="ckFullName" value="${esc(ckDraft.fullName || custProfile?.name || u.displayName || '')}"></label>
+                  <label class="ec-field">Mobile Number *<input id="ckPhone" inputmode="tel" value="${esc(ckDraft.phone || custProfile?.phone || '')}" placeholder="10-digit mobile"></label>
                 </div>
-                <label class="ec-field">House / Street / Area *<input id="ckLine1" placeholder="Flat/House no., Street, Locality"></label>
+                <label class="ec-field">House / Street / Area *<input id="ckLine1" value="${esc(ckDraft.line1 || '')}" placeholder="Flat/House no., Street, Locality"></label>
                 <div class="ec-form-row">
-                  <label class="ec-field">Landmark (optional)<input id="ckLandmark"></label>
-                  <label class="ec-field">PIN Code *<input id="ckPin" inputmode="numeric" maxlength="6" placeholder="6-digit PIN"></label>
+                  <label class="ec-field">Landmark (optional)<input id="ckLandmark" value="${esc(ckDraft.landmark || '')}"></label>
+                  <label class="ec-field">PIN Code *<input id="ckPin" inputmode="numeric" maxlength="6" value="${esc(ckDraft.pincode || '')}" placeholder="6-digit PIN"></label>
                 </div>
                 <div class="ec-form-row">
-                  <label class="ec-field">City *<input id="ckCity"></label>
-                  <label class="ec-field">State *<input id="ckState" value="Maharashtra"></label>
+                  <label class="ec-field">City *<input id="ckCity" value="${esc(ckDraft.city || '')}"></label>
+                  <label class="ec-field">State *<input id="ckState" value="${esc(ckDraft.state || 'Maharashtra')}"></label>
                 </div>
               </div>`}
           </section>
 
           <section class="card ec-ck-step">
             <h2><span class="ec-step-num">2</span> Pay via UPI QR Code</h2>
-            <p class="ec-auth-sub" style="margin-bottom:12px">${esc(ps.instructions || 'Scan the QR code below or pay to our UPI ID. After payment, enter your UTR / Transaction Reference ID so our team can manually verify your payment.')}</p>
+            <p class="ec-auth-sub" style="margin-bottom:12px">${esc(ps.instructions || 'Scan the QR code below or pay to our UPI ID. After payment, enter your UTR / Transaction Reference ID and upload your payment screenshot so our team can verify and confirm your order.')}</p>
             <div class="ec-upi-box">
-              <div class="ec-qr-frame">${hasQr ? `<img src="${esc(safeQr)}" alt="Yida Computers UPI QR Code">` : `<div class="ec-qr-empty">${icon('qr')}<br>QR code pending setup by Admin</div>`}</div>
+              <div class="ec-qr-frame">${hasQr ? `<img src="${esc(safeQr)}" alt="Yida Computers UPI QR Code">` : `<div class="ec-qr-empty">${icon('qr')}<br>QR code pending upload by Admin</div>`}</div>
               <div class="ec-upi-meta">
                 <div><small style="color:var(--muted)">Payee Name</small><br><b>${esc(ps.payeeName || shopName())}</b></div>
                 <div><small style="color:var(--muted)">Amount Payable</small><br><b style="font-size:20px;color:var(--ink)">${fmt(total)}</b></div>
@@ -1460,12 +1486,11 @@
             </div>
 
             <div class="ec-form" style="margin-top:16px">
-              <label class="ec-field">UTR / Transaction Reference ID (optional now, required for verification)<input id="ckUtr" placeholder="e.g. 432198765432 or T2412... (6–40 chars)" maxlength="40"></label>
-              <label class="ec-field">Upload Payment Screenshot (optional — JPEG/PNG/WebP, max 2 MB, private)
+              <label class="ec-field">UTR / Transaction Reference ID (optional now, required for verification)<input id="ckUtr" value="${esc(ckDraft.utr || '')}" placeholder="e.g. 432198765432 or T2412... (6–40 chars)" maxlength="40"></label>
+              <label class="ec-field">Upload Payment Screenshot (JPEG/PNG/WebP, max 2 MB — strictly private)
                 <input id="ckProofFile" type="file" accept="image/jpeg,image/png,image/webp">
               </label>
-              ${ckFilePreviewUrl ? `<img src="${esc(ckFilePreviewUrl)}" alt="Selected payment proof" class="ec-file-preview">` : ''}
-              <p class="ec-note" style="margin:0">If cloud storage is pending setup (Firebase Spark), your UTR will still be recorded safely and you can optionally send the screenshot on Sales WhatsApp (${esc(salesPhoneText())}).</p>
+              ${ckFilePreviewUrl ? `<div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap"><img src="${esc(ckFilePreviewUrl)}" alt="Selected payment proof" class="ec-file-preview"><button type="button" class="btn btn-line btn-sm" id="ckRemoveProof">Remove screenshot</button></div>` : ''}
             </div>
           </section>
         </div>
@@ -1474,26 +1499,54 @@
           <h2>Order Summary (${ok.reduce((a, x) => a + x.c.qty, 0)} items)</h2>
           <div style="padding:12px 18px">
             <div class="ec-mini-items">${ok.map(({ c, p }) => `<div class="ec-mini-item"><span><b>${esc(p.name)}</b><small>Qty ${c.qty} × ${fmt(p.price)}</small></span><b>${fmt(p.price * c.qty)}</b></div>`).join('')}</div>
+            <div class="ck-coupon-row">
+              <input id="ckCouponIn" placeholder="Promo / Coupon code" value="${esc(ckCoupon)}" maxlength="32" aria-label="Promo code">
+              <button type="button" class="btn btn-line btn-sm" id="ckApplyCoupon">${couponDisc > 0 ? 'Remove' : 'Apply'}</button>
+            </div>
+            ${ckCouponInfo && ckCouponInfo.ok && couponDisc > 0 ? `<div class="ck-coupon-ok">Applied <b>${esc(ckCouponInfo.code)}</b> (−${fmt(couponDisc)})</div>` : (ckCouponInfo && !ckCouponInfo.ok ? `<div class="ck-coupon-err">${esc(ckCouponInfo.error || 'Invalid code')}</div>` : '')}
           </div>
           <div class="pd-rows">
             <div class="pd-row"><span>MRP Total</span><span>${fmt(mrpTotal)}</span></div>
             <div class="pd-row"><span>Discount</span><span class="g">− ${fmt(Math.max(0, mrpTotal - subtotal))}</span></div>
+            ${couponDisc > 0 ? `<div class="pd-row"><span>Coupon (${esc(ckCouponInfo.code)})</span><span class="g">− ${fmt(couponDisc)}</span></div>` : ''}
             <div class="pd-row"><span>${ckDelivery === 'Store pickup' ? 'Store pickup' : 'Delivery charge'}</span><span class="${delCharge === 0 ? 'g' : ''}">${delCharge === 0 ? 'Free' : fmt(delCharge)}</span></div>
             <div class="pd-total"><span>Total Payable</span><span>${fmt(total)}</span></div>
           </div>
           <div style="padding:0 18px 18px">
-            <button type="button" class="btn btn-orange" id="submitOrderBtn" style="width:100%" ${Store.needsSeed() ? 'disabled' : ''}>Submit Order for Verification</button>
+            <button type="button" class="btn btn-orange" id="submitOrderBtn" style="width:100%">Submit Order for Verification</button>
           </div>
         </div></aside>
       </div>
     </div>`;
 
-    $$('input[name=ckMode]').forEach((r) => r.addEventListener('change', () => { ckDelivery = r.value; renderCheckout(); }));
-    $$('input[name=ckAddr]').forEach((r) => r.addEventListener('change', () => { ckAddrId = r.value; renderCheckout(); }));
+    $$('input[name=ckMode]').forEach((r) => r.addEventListener('change', () => { captureCkDraft(); ckDelivery = r.value; renderCheckout(); }));
+    $$('input[name=ckAddr]').forEach((r) => r.addEventListener('change', () => { captureCkDraft(); ckAddrId = r.value; renderCheckout(); }));
     $('#copyUpiBtn')?.addEventListener('click', () => {
       navigator.clipboard?.writeText(ps.upiId).then(() => toast('UPI ID copied', { iconName: 'check' })).catch(() => toast(ps.upiId));
     });
+    $('#ckApplyCoupon')?.addEventListener('click', async () => {
+      captureCkDraft();
+      if (couponDisc > 0) { ckCoupon = ''; ckCouponInfo = null; renderCheckout(); return; }
+      if (!ckCoupon) { toast('Enter a coupon code first.', { iconName: 'info' }); return; }
+      try {
+        const res = await Store.previewCoupon(ckCoupon, subtotal);
+        ckCouponInfo = res;
+        if (res?.ok) toast(`Coupon ${res.code} applied!`, { iconName: 'check' });
+        else toast(res?.error || 'Invalid coupon code.', { iconName: 'info' });
+        renderCheckout();
+      } catch (err) {
+        toast(err?.message || 'Could not verify coupon.', { iconName: 'info' });
+      }
+    });
+    $('#ckRemoveProof')?.addEventListener('click', () => {
+      captureCkDraft();
+      ckFile = null;
+      if (ckFilePreviewUrl) URL.revokeObjectURL(ckFilePreviewUrl);
+      ckFilePreviewUrl = '';
+      renderCheckout();
+    });
     $('#ckProofFile')?.addEventListener('change', async (e) => {
+      captureCkDraft();
       const f = e.target.files[0];
       if (!f) { ckFile = null; if (ckFilePreviewUrl) URL.revokeObjectURL(ckFilePreviewUrl); ckFilePreviewUrl = ''; renderCheckout(); return; }
       const iv = window.YidaImageValidation;
@@ -1507,6 +1560,7 @@
       renderCheckout();
     });
     $('#submitOrderBtn')?.addEventListener('click', async () => {
+      captureCkDraft();
       const errBox = $('#ckErr');
       errBox.innerHTML = '';
       const btn = $('#submitOrderBtn');
@@ -1546,9 +1600,13 @@
           customerPhone,
           utr: ($('#ckUtr')?.value || '').trim(),
           screenshotFile: ckFile,
+          couponCode: ckCouponInfo?.ok ? ckCouponInfo.code : '',
         });
         lastCreatedOrder = order;
         cart = [];
+        ckCoupon = '';
+        ckCouponInfo = null;
+        ckDraft = { name: '', phone: '', fullName: '', line1: '', landmark: '', city: '', state: 'Maharashtra', pincode: '', utr: '' };
         saveCart();
         ckFile = null;
         if (ckFilePreviewUrl) URL.revokeObjectURL(ckFilePreviewUrl);
@@ -1561,6 +1619,23 @@
         window.scrollTo({ top: 0, behavior: 'smooth' });
       }
     });
+  }
+
+  /* ---------- Printable GST Order Receipt ---------- */
+  function printOrderReceipt(o) {
+    if (!o) return;
+    const s = S();
+    const w = window.open('', '_blank', 'width=820,height=900');
+    if (!w) { toast('Allow pop-ups to print receipt.', { iconName: 'info' }); return; }
+    const itemsRows = (o.items || []).map((i) => `<tr><td>${esc(i.name)}</td><td style="text-align:center">${Number(i.qty) || 1}</td><td style="text-align:right">${fmt(i.price)}</td><td style="text-align:right">${fmt(i.lineTotal || i.price * i.qty)}</td></tr>`).join('');
+    w.document.write(`<!doctype html><html><head><title>Invoice ${esc(o.orderId)}</title><style>body{font-family:Arial,sans-serif;padding:28px;color:#111;max-width:760px;margin:0 auto}h1{margin:0;font-size:22px}.top{display:flex;justify-content:space-between;border-bottom:2px solid #000;padding-bottom:12px;margin-bottom:18px}table{width:100%;border-collapse:collapse;margin:16px 0}th,td{border:1px solid #ddd;padding:8px;font-size:13px}th{background:#f5f6f8;text-align:left}.tot{text-align:right;font-size:14px;line-height:1.7}.print-btn{margin-top:20px;padding:10px 16px;background:#2874f0;color:#fff;border:0;border-radius:6px;cursor:pointer}@media print{.print-btn{display:none}}</style></head><body>
+      <div class="top"><div><h1>${esc(s.shopName || 'Yida Computers')}</h1><div>${esc(s.brandSubtitle || 'Yida · By Intus Infotech')}</div><div>Firm: <b>${esc(s.firmName || 'Intus Infotech')}</b> · GSTIN: <b>${esc(s.gstin || '27ADEPW8378E1ZY')}</b></div><div>Sales: ${esc(s.phone || '9921949444')} · Service: ${esc(s.servicePhone || '9607949444')}</div></div><div style="text-align:right"><b>ORDER RECEIPT</b><div>Order ID: <b>${esc(o.orderId)}</b></div><div>Date: ${esc(fmtDate(o.createdAt))}</div><div>Status: ${esc(o.status)}</div><div>Payment: ${esc(o.paymentStatus)}</div></div></div>
+      <div><b>Customer:</b> ${esc(o.customerName)} (${esc(o.customerPhone)}) ${o.customerEmail ? `· ${esc(o.customerEmail)}` : ''}<br><b>Method:</b> ${esc(o.deliveryMethod)}${o.shippingAddress ? `<br><b>Address:</b> ${esc(o.shippingAddress.line1)}, ${esc(o.shippingAddress.city)}, ${esc(o.shippingAddress.state)} — ${esc(o.shippingAddress.pincode)}` : ''}</div>
+      <table><thead><tr><th>Product</th><th style="text-align:center">Qty</th><th style="text-align:right">Unit Price</th><th style="text-align:right">Amount</th></tr></thead><tbody>${itemsRows}</tbody></table>
+      <div class="tot">Subtotal: ${fmt(o.subtotal)}${Number(o.couponDiscount) > 0 ? `<br>Coupon (${esc(o.couponCode || '')}): − ${fmt(o.couponDiscount)}` : ''}<br>Delivery: ${Number(o.deliveryCharge) > 0 ? fmt(o.deliveryCharge) : 'Free'}<br><b style="font-size:17px">Grand Total: ${fmt(o.total)}</b></div>
+      <p style="font-size:11.5px;color:#555;margin-top:24px">This is a computer-generated order receipt from ${esc(s.shopName || 'Yida Computers')} (${esc(s.firmName || 'Intus Infotech')}). Payment is subject to manual verification.</p>
+      <button class="print-btn" onclick="window.print()">Print / Save as PDF</button></body></html>`);
+    w.document.close();
   }
 
   /* ---------- Order Confirmation (#order-confirm/{id}) ---------- */
@@ -1576,7 +1651,7 @@
       <div class="ec-confirm-id">${esc(displayId)} <button type="button" class="btn btn-line btn-sm" id="copyOidBtn">${icon('copy')} Copy</button></div>
       <div style="display:flex;justify-content:center;gap:8px;flex-wrap:wrap">${orderBadge(o?.status || 'Payment Verification')} ${payBadge(o?.paymentStatus || 'Submitted')}</div>
       ${o ? `<div class="ec-confirm-meta">
-        <div><b>Total Payable:</b> ${fmt(o.total)} (${esc(o.deliveryMethod)})</div>
+        <div><b>Total Payable:</b> ${fmt(o.total)} (${esc(o.deliveryMethod)})${Number(o.couponDiscount) > 0 ? ` · Coupon ${esc(o.couponCode)}: −${fmt(o.couponDiscount)}` : ''}</div>
         <div><b>Customer:</b> ${esc(o.customerName)} · ${esc(o.customerPhone)}</div>
         ${o.shippingAddress ? `<div><b>Address:</b> ${esc(o.shippingAddress.line1)}, ${esc(o.shippingAddress.city)}, ${esc(o.shippingAddress.state)} — ${esc(o.shippingAddress.pincode)}</div>` : ''}
         <div style="margin-top:8px"><b>Items:</b> ${(o.items || []).map((i) => `${esc(i.name)} × ${i.qty}`).join(', ')}</div>
@@ -1584,6 +1659,7 @@
       </div>` : ''}
       <div class="ec-confirm-acts">
         <a class="btn btn-blue" href="#track/${encodeURIComponent(displayId)}">${icon('truck')} Track Order</a>
+        ${o ? `<button type="button" class="btn btn-line" id="printReceiptBtn">${icon('download')} Receipt / Invoice</button>` : ''}
         <a class="btn btn-orange" target="_blank" rel="noopener" href="${esc(waLink(waText))}">${icon('wa', 'icon fill')} Share on Sales WhatsApp</a>
         <a class="btn btn-line" href="#account/orders">My Orders</a>
       </div>
@@ -1591,6 +1667,7 @@
     $('#copyOidBtn')?.addEventListener('click', () => {
       navigator.clipboard?.writeText(displayId).then(() => toast('Order ID copied', { iconName: 'check' })).catch(() => toast(displayId));
     });
+    $('#printReceiptBtn')?.addEventListener('click', () => printOrderReceipt(o));
   }
 
   /* ---------- Order Tracking (#track / #track/{id}) ---------- */
@@ -1727,7 +1804,9 @@
       if (r.brand) st.brandQ = r.brand;
       if (r.deals) { st.deals = true; }
       if (r.max) st.pmax = PRICES.find((x) => x >= r.max) || r.max;
-      show('shop'); renderList(); document.title = (st.q ? `“${st.q}”` : listTitle().replace(/<[^>]+>/g, '')) + ' | ' + shopName();
+      show('shop'); renderList();
+      const plainTitle = st.q ? `“${st.q}”` : (st.deals ? 'Deals of the Day' : (st.brandQ ? st.brandQ + ' products' : (st.cat === 'all' ? 'All products' : catName(st.cat))));
+      document.title = plainTitle + ' | ' + shopName();
       window.scrollTo(0, 0);
     } else {
       show('home'); document.title = `${shopName()} | Yida by ${firmName()} — Laptops, Desktops, Gaming PCs & Repairs`;
@@ -1914,122 +1993,269 @@
     $$('.reveal:not(.in)').forEach((el) => io.observe(el));
   }
 
-  /* ---------- AI Computer Shopping Assistant ---------- */
-  function openAiModal() {
-    const m = $('#aiModal');
-    if (!m) return;
-    aiState.open = true;
-    m.hidden = false;
-    document.body.style.overflow = 'hidden';
-    renderAiModal();
+  /* ---------- Compact AI Computer Shopping Assistant + Smart Pop-up Nudge ---------- */
+  const AI_NUDGES = [
+    ['Yida Expert · Ask me!', 'Coding, video editing or gaming PC? I’ll compare live stock.'],
+    ['Need a coding laptop?', 'Tell me your budget — e.g. under ₹60,000 — I’ll pick the best.'],
+    ['Video editing or 4K PC?', 'Compare RAM, GPU & SSD side-by-side in 1 click.'],
+    ['Student / Office budget?', 'Ask Yida Expert for best value laptops in stock right now!'],
+  ];
+  let nudgeIdx = 0;
+  let nudgeTimer = null;
+  let nudgeDismissed = false;
+  try { nudgeDismissed = sessionStorage.getItem('yida_ai_nudge_off') === '1'; } catch {}
+
+  function hideAiNudge(persist = false) {
+    const el = $('#aiNudge');
+    if (el) el.hidden = true;
+    clearTimeout(nudgeTimer);
+    if (persist) {
+      nudgeDismissed = true;
+      try { sessionStorage.setItem('yida_ai_nudge_off', '1'); } catch {}
+    }
   }
-  function closeAiModal() {
-    const m = $('#aiModal');
-    if (!m) return;
-    aiState.open = false;
-    m.hidden = true;
-    document.body.style.overflow = '';
+
+  function scheduleAiNudge(delayMs = 5500) {
+    if (nudgeDismissed || aiState.open) return;
+    clearTimeout(nudgeTimer);
+    nudgeTimer = setTimeout(() => {
+      if (nudgeDismissed || aiState.open || document.hidden || view === 'checkout') {
+        scheduleAiNudge(12000);
+        return;
+      }
+      const el = $('#aiNudge');
+      const t = $('#aiNudgeTitle');
+      const tx = $('#aiNudgeText');
+      if (!el || !t || !tx) return;
+      const [head, body] = AI_NUDGES[nudgeIdx % AI_NUDGES.length];
+      nudgeIdx++;
+      t.textContent = head;
+      tx.textContent = body;
+      el.hidden = false;
+      nudgeTimer = setTimeout(() => {
+        if (el) el.hidden = true;
+        scheduleAiNudge(22000);
+      }, 6500);
+    }, delayMs);
   }
-  function renderAiModal() {
-    const body = $('#aiModalBody');
+
+  function initAiNudge() {
+    $('#aiNudgeClose')?.addEventListener('click', (e) => { e.stopPropagation(); hideAiNudge(true); });
+    $('#aiNudgeBtn')?.addEventListener('click', () => { hideAiNudge(false); openAiModal(); });
+    scheduleAiNudge(4500);
+  }
+
+  const YE_CHAT_KEY = 'yida_expert_chat_v1';
+  let yeBound = false;
+  let yeFiltersOpen = false;
+  function defaultWelcomeMsg() {
+    return {
+      role: 'bot',
+      text: 'Namaskar! Mi Yida Expert. Coding, gaming, video editing ki office sathi PC/laptop pahije? Tumcha budget sanga — Marathi, Hinglish ki English madhe!',
+      recommendations: [],
+      followUpPrompts: ['Coding laptop under ₹60,000', 'Video editing PC', 'Gaming laptop under ₹80,000', 'Budget laptop under ₹50,000'],
+      isWelcome: true,
+    };
+  }
+  function loadYeMessages() {
+    try {
+      const raw = sessionStorage.getItem(YE_CHAT_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed) && parsed.length) return parsed.slice(-20);
+      }
+    } catch {}
+    return [defaultWelcomeMsg()];
+  }
+  let yeMessages = loadYeMessages();
+  function saveYeMessages() {
+    try { sessionStorage.setItem(YE_CHAT_KEY, JSON.stringify(yeMessages.slice(-20))); } catch {}
+  }
+  function setYeBadge(text) {
     const badge = $('#aiEngineBadge');
-    if (!body) return;
+    if (badge) badge.innerHTML = `<i></i>${esc(text)}`;
+  }
+  function renderYeFilters() {
+    const box = $('#yeFilters');
+    const btn = $('#yeFilterBtn');
+    if (!box) return;
+    box.hidden = !yeFiltersOpen;
+    if (btn) btn.classList.toggle('on', yeFiltersOpen);
+    if (!yeFiltersOpen) return;
     const eng = AI_ENG();
     const useCases = eng ? eng.USE_CASES : [];
     const presets = eng ? eng.BUDGET_PRESETS : [];
     const liveProds = (D && Array.isArray(D.products) ? D.products : []).filter((p) => p && p.active !== false && Number(p.stock) > 0);
     const brands = [...new Set(liveProds.map((p) => p.brand).filter(Boolean))].sort();
     const cats = D && Array.isArray(D.categories) ? D.categories : [];
-
-    if (badge) {
-      if (aiState.result && aiState.result.engine === 'gemini') badge.textContent = 'AI-Enhanced (Gemini) · Grounded in live stock';
-      else badge.textContent = 'Live Catalog Engine · Real in-stock products only';
-    }
-
-    const r = aiState.result;
-    const recs = r && Array.isArray(r.recommendations) ? r.recommendations : [];
-
-    body.innerHTML = `
-      <form class="ai-form" id="aiForm">
-        <div class="ai-q-row">
-          <input id="aiQueryIn" type="text" maxlength="400" placeholder="Ask e.g. Best coding laptop under ₹60,000 with 16GB RAM" value="${esc(aiState.query)}">
-          <button type="submit" class="btn btn-blue" ${aiState.loading ? 'disabled' : ''}>${aiState.loading ? 'Finding…' : `${icon('sparkles')} Recommend`}</button>
-        </div>
-        <div class="ai-chips">
-          ${useCases.map((u) => `<button type="button" class="ai-chip${aiState.useCase === u.id ? ' on' : ''}" data-ai-use="${esc(u.id)}">${esc(u.label)}</button>`).join('')}
-        </div>
-        <div class="ai-filter-row">
-          <select id="aiBudgetSel" aria-label="Budget range">
-            <option value="">Any budget</option>
-            ${presets.map((b) => `<option value="${b.min}-${b.max}" ${aiState.minBudget === b.min && aiState.maxBudget === b.max ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}
-          </select>
-          <select id="aiCatSel" aria-label="Category">
-            <option value="">All categories</option>
-            ${cats.map((c) => `<option value="${esc(c.id)}" ${aiState.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
-          </select>
-          <select id="aiBrandSel" aria-label="Brand">
-            <option value="">Any brand</option>
-            ${brands.map((b) => `<option value="${esc(b)}" ${aiState.brand === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}
-          </select>
-        </div>
-      </form>
-      ${aiState.error ? `<div class="ai-summary warn">${esc(aiState.error)}</div>` : ''}
-      ${r ? `
-        <div class="ai-summary${r.exactMatches === false || r.usedAlternatives ? ' warn' : ''}">${esc(r.summary || '')}</div>
-        ${recs.length ? `<div class="ai-rec-list">
-          ${recs.map((rec) => {
-            const p = prodById(rec.id) || rec.product;
-            if (!p || Number(p.stock) <= 0) return '';
-            const specs = Array.isArray(rec.specGuide) ? rec.specGuide : (eng ? eng.explainSpecsSimple(p) : []);
-            return `<article class="ai-rec-card">
-              <img class="ai-rec-img" src="${esc(img0(p))}" alt="${esc(p.name)}">
-              <div>
-                <div class="ai-rec-head">
-                  <h3 class="ai-rec-title"><a href="#p=${encodeURIComponent(p.id)}" data-ai-close>${esc(p.name)}</a></h3>
-                  <div><span class="ai-rec-price">${fmt(p.price)}</span> <span class="ai-rec-stock">In stock (${Number(p.stock)})</span></div>
-                </div>
-                <p class="ai-rec-why">${esc(rec.why || (Array.isArray(rec.reasons) ? rec.reasons.join(' · ') : ''))}</p>
-                ${specs.length ? `<div class="ai-spec-pills">${specs.map((sp) => `<span class="ai-spec-pill"><b>${esc(sp.part)}:</b> ${esc(sp.value)} — ${esc(sp.simple)}</span>`).join('')}</div>` : ''}
-                <div class="ai-rec-acts">
-                  <button type="button" class="btn btn-sm btn-amber" data-ai-add="${esc(p.id)}">${icon('cart')} Add to cart</button>
-                  <button type="button" class="btn btn-sm btn-line" data-cmp="${esc(p.id)}">${isCompared(p.id) ? '✓ Added to compare' : '+ Compare'}</button>
-                  <a class="btn btn-sm btn-line" href="#p=${encodeURIComponent(p.id)}" data-ai-close>View details →</a>
-                </div>
-              </div>
-            </article>`;
-          }).join('')}
-        </div>` : ''}
-        ${recs.length >= 2 ? `<div class="cmp-scroll"><table class="cmp-tbl">
-          <thead><tr><th>Quick compare</th>${recs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<th>${esc(p ? p.name.split('(')[0].trim() : '')}</th>`; }).join('')}</tr></thead>
-          <tbody>
-            <tr><th>Price</th>${recs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td><b>${p ? fmt(p.price) : '—'}</b></td>`; }).join('')}</tr>
-            <tr><th>Processor</th>${recs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td>${esc(p ? (procOf(p) || p.specs?.Processor || '—') : '—')}</td>`; }).join('')}</tr>
-            <tr><th>RAM / SSD</th>${recs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td>${p ? `${p.ram ? p.ram + ' GB RAM' : '—'} / ${p.ssd ? (p.ssd >= 1000 ? (p.ssd / 1000) + ' TB' : p.ssd + ' GB') : '—'}` : '—'}</td>`; }).join('')}</tr>
-            <tr><th>Graphics</th>${recs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td>${esc(p && eng ? (eng.extractGpuSummary(p) || 'Integrated') : '—')}</td>`; }).join('')}</tr>
-          </tbody>
-        </table></div>` : ''}
-        ${Array.isArray(r.followUpQuestions) && r.followUpQuestions.length ? `<div class="ai-followups"><span>Follow-up tips:</span>${r.followUpQuestions.map((qText) => `<button type="button" class="ai-chip" data-ai-followup="${esc(qText)}">${esc(qText)}</button>`).join('')}</div>` : ''}
-      ` : `<div class="ai-summary">Pick a use case, budget, or type your requirement above. Every suggestion comes strictly from Yida Computers' live in-stock catalog — nothing is invented, and items are only added to your cart when you click <b>Add to cart</b>.</div>`}
-      <p class="ai-note">Need human advice or custom PC build pricing? Call Sales: <b>${esc(salesPhoneText())}</b> or Service Desk: <b>${esc(servicePhoneText())}</b>.</p>
-    `;
-
-    $('#aiForm', body)?.addEventListener('submit', (ev) => {
-      ev.preventDefault();
-      aiState.query = $('#aiQueryIn', body)?.value || '';
-      runAiQuery();
-    });
-    $$('[data-ai-use]', body).forEach((b) => b.addEventListener('click', () => {
-      aiState.useCase = aiState.useCase === b.dataset.aiUse ? '' : b.dataset.aiUse;
-      renderAiModal();
-    }));
-    $('#aiBudgetSel', body)?.addEventListener('change', (ev) => {
+    box.innerHTML = `
+      <select id="yeUseSel" aria-label="Use case" class="ye-flt-wide">
+        <option value="">Any purpose</option>
+        ${useCases.map((u) => `<option value="${esc(u.id)}" ${aiState.useCase === u.id ? 'selected' : ''}>${esc(u.label)}</option>`).join('')}
+      </select>
+      <select id="aiBudgetSel" aria-label="Budget range">
+        <option value="">Any budget</option>
+        ${presets.map((b) => `<option value="${b.min}-${b.max}" ${aiState.minBudget === b.min && aiState.maxBudget === b.max ? 'selected' : ''}>${esc(b.label)}</option>`).join('')}
+      </select>
+      <select id="aiCatSel" aria-label="Category">
+        <option value="">All categories</option>
+        ${cats.map((c) => `<option value="${esc(c.id)}" ${aiState.category === c.id ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}
+      </select>
+      <select id="aiBrandSel" aria-label="Brand" class="ye-flt-wide">
+        <option value="">Any brand</option>
+        ${brands.map((b) => `<option value="${esc(b)}" ${aiState.brand === b ? 'selected' : ''}>${esc(b)}</option>`).join('')}
+      </select>`;
+    $('#yeUseSel', box)?.addEventListener('change', (ev) => { aiState.useCase = ev.target.value || ''; });
+    $('#aiBudgetSel', box)?.addEventListener('change', (ev) => {
       const [mn, mx] = String(ev.target.value || '0-0').split('-').map(Number);
       aiState.minBudget = mn || 0;
       aiState.maxBudget = mx || 0;
     });
-    $('#aiCatSel', body)?.addEventListener('change', (ev) => { aiState.category = ev.target.value || ''; });
-    $('#aiBrandSel', body)?.addEventListener('change', (ev) => { aiState.brand = ev.target.value || ''; });
+    $('#aiCatSel', box)?.addEventListener('change', (ev) => { aiState.category = ev.target.value || ''; });
+    $('#aiBrandSel', box)?.addEventListener('change', (ev) => { aiState.brand = ev.target.value || ''; });
+  }
+  function bindYeChrome() {
+    if (yeBound) return;
+    yeBound = true;
+    $('#yeFilterBtn')?.addEventListener('click', () => {
+      yeFiltersOpen = !yeFiltersOpen;
+      renderYeFilters();
+    });
+    $('#yeClearBtn')?.addEventListener('click', () => {
+      aiState.useCase = '';
+      aiState.minBudget = 0;
+      aiState.maxBudget = 0;
+      aiState.category = '';
+      aiState.brand = '';
+      aiState.error = '';
+      yeMessages = [defaultWelcomeMsg()];
+      saveYeMessages();
+      if (yeFiltersOpen) renderYeFilters();
+      renderAiModal();
+      setYeBadge('Online · Shopping Assistant');
+    });
+    $('#yeComposer')?.addEventListener('submit', (ev) => {
+      ev.preventDefault();
+      const inp = $('#aiQueryIn');
+      const text = String(inp?.value || '').trim();
+      if (!text && !aiState.useCase && !aiState.maxBudget && !aiState.category && !aiState.brand) {
+        inp?.focus();
+        return;
+      }
+      if (inp) inp.value = '';
+      aiState.query = text;
+      runAiQuery();
+    });
+    const salesLink = $('#yeSalesLink');
+    if (salesLink) {
+      const num = salesPhoneText();
+      salesLink.textContent = num;
+      salesLink.href = 'tel:+91' + String(num).replace(/\D/g, '').slice(-10);
+    }
+  }
+  function openAiModal() {
+    const m = $('#aiModal');
+    const fab = $('#aiFab');
+    if (!m) return;
+    bindYeChrome();
+    hideAiNudge(false);
+    aiState.open = true;
+    m.hidden = false;
+    if (fab) fab.hidden = true;
+    if (window.innerWidth <= 860) document.body.style.overflow = 'hidden';
+    renderYeFilters();
+    renderAiModal();
+    setTimeout(() => $('#aiQueryIn')?.focus(), 100);
+  }
+  function closeAiModal() {
+    const m = $('#aiModal');
+    const fab = $('#aiFab');
+    if (!m) return;
+    aiState.open = false;
+    m.hidden = true;
+    if (fab) fab.hidden = false;
+    document.body.style.overflow = '';
+    scheduleAiNudge(20000);
+  }
+  function renderBotRecsHtml(msg) {
+    const eng = AI_ENG();
+    const recs = Array.isArray(msg.recommendations) ? msg.recommendations : [];
+    const liveRecs = recs.filter((rec) => {
+      const p = prodById(rec.id) || rec.product;
+      return Boolean(p && Number(p.stock) > 0);
+    });
+    const cardsHtml = liveRecs.length ? `<div class="ye-prod-list">${liveRecs.map((rec, idx) => {
+      const p = prodById(rec.id) || rec.product;
+      const isBest = Boolean(rec.bestPick || (idx === 0 && !liveRecs.some((x) => x.bestPick)));
+      const whyText = rec.aiSummary || rec.why || (Array.isArray(rec.reasons) ? rec.reasons.slice(0, 2).join(' · ') : '');
+      return `<article class="ye-prod-card${isBest ? ' best' : ''}">
+        <img class="ye-prod-img" src="${esc(img0(p))}" alt="${esc(p.name)}">
+        <div class="ye-prod-info">
+          ${isBest ? `<span class="ai-best-badge">★ Best match</span>` : ''}
+          <h3 class="ye-prod-title"><a href="#p=${encodeURIComponent(p.id)}" data-ai-close>${esc(p.name)}</a></h3>
+          <div class="ye-prod-meta"><b>${fmt(p.price)}</b><span>In stock (${Number(p.stock)})</span></div>
+          ${whyText ? `<p class="ye-prod-why">${esc(whyText)}</p>` : ''}
+          <div class="ye-prod-acts">
+            <button type="button" class="btn btn-amber" data-ai-add="${esc(p.id)}">Add to cart</button>
+            <button type="button" class="btn btn-line" data-cmp="${esc(p.id)}">${isCompared(p.id) ? '✓ Comparing' : '+ Compare'}</button>
+            <a class="btn btn-line" href="#p=${encodeURIComponent(p.id)}" data-ai-close>View</a>
+          </div>
+        </div>
+      </article>`;
+    }).join('')}</div>` : '';
+
+    const cmpHtml = liveRecs.length >= 2 ? `<div class="ye-cmp-wrap"><table class="ye-cmp-tbl">
+      <thead><tr><th>Compare</th>${liveRecs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<th>${esc(p ? p.name.split('(')[0].trim() : '')}</th>`; }).join('')}</tr></thead>
+      <tbody>
+        <tr><th>Price</th>${liveRecs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td><b>${p ? fmt(p.price) : '—'}</b></td>`; }).join('')}</tr>
+        <tr><th>CPU</th>${liveRecs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td>${esc(p ? (procOf(p) || p.specs?.Processor || '—') : '—')}</td>`; }).join('')}</tr>
+        <tr><th>RAM/SSD</th>${liveRecs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td>${p ? `${p.ram ? p.ram + 'G' : '—'}/${p.ssd ? (p.ssd >= 1000 ? (p.ssd / 1000) + 'T' : p.ssd + 'G') : '—'}` : '—'}</td>`; }).join('')}</tr>
+        <tr><th>GPU</th>${liveRecs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td>${esc(p && eng ? (eng.extractGpuSummary(p) || 'Integrated') : '—')}</td>`; }).join('')}</tr>
+        <tr><th>Stock</th>${liveRecs.slice(0, 3).map((rec) => { const p = prodById(rec.id) || rec.product; return `<td>${p ? `${Number(p.stock)} left` : '—'}</td>`; }).join('')}</tr>
+      </tbody>
+    </table></div>` : '';
+
+    const waHtml = liveRecs.length ? (() => {
+      const top = prodById(liveRecs[0].id) || liveRecs[0].product;
+      const waNum = String(S().whatsapp || '919921949444').replace(/\D/g, '');
+      const txt = `Hello ${shopName()}! Yida Expert suggested *${top.name}* (${fmt(top.price)}). Is it available? Can you share best offer / custom options?`;
+      return `<div class="ye-wa-row"><a class="ye-wa-btn" href="https://wa.me/${waNum}?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">${icon('wa')} Send to Sales on WhatsApp</a></div>`;
+    })() : '';
+
+    const chips = Array.isArray(msg.followUpPrompts) ? msg.followUpPrompts.slice(0, 4) : [];
+    const chipsHtml = chips.length ? `<div class="ye-chips">${chips.map((qText) => `<button type="button" class="ye-chip" data-ai-followup="${esc(qText)}">${esc(qText)}</button>`).join('')}</div>` : '';
+    return cardsHtml + cmpHtml + waHtml + chipsHtml;
+  }
+  function renderAiModal() {
+    const body = $('#aiModalBody');
+    const sendBtn = $('#yeSendBtn');
+    if (!body) return;
+    if (sendBtn) { sendBtn.disabled = aiState.loading; sendBtn.textContent = aiState.loading ? '…' : 'Send'; }
+    setYeBadge(aiState.loading ? 'Typing…' : 'Online · Shopping Assistant');
+
+    const html = yeMessages.map((msg) => {
+      if (msg.role === 'user') {
+        return `<div class="ye-row ye-row-user"><div class="ye-bubble ye-bubble-user">${esc(msg.text)}</div></div>`;
+      }
+      return `<div class="ye-row ye-row-bot">
+        <img class="ye-mini-av" src="img/yida-expert.webp" alt="Yida Expert" width="26" height="26">
+        <div class="ye-bubble ye-bubble-bot${msg.warn ? ' warn' : ''}">
+          <div>${esc(msg.text)}</div>
+          ${renderBotRecsHtml(msg)}
+        </div>
+      </div>`;
+    }).join('');
+
+    const typingHtml = aiState.loading ? `<div class="ye-row ye-row-bot">
+      <img class="ye-mini-av" src="img/yida-expert.webp" alt="Yida Expert" width="26" height="26">
+      <div class="ye-bubble ye-bubble-bot"><span class="ye-typing" aria-label="Yida Expert is typing"><i></i><i></i><i></i></span></div>
+    </div>` : '';
+
+    body.innerHTML = html + typingHtml;
+    body.scrollTop = body.scrollHeight;
+
     $$('[data-ai-followup]', body).forEach((b) => b.addEventListener('click', () => {
+      if (aiState.loading) return;
       aiState.query = b.dataset.aiFollowup || '';
       runAiQuery();
     }));
@@ -2049,10 +2275,27 @@
   }
   async function runAiQuery() {
     const eng = AI_ENG();
-    if (!eng || !D) return;
+    if (!eng || !D || aiState.loading) return;
+    const rawQuery = aiState.query.trim();
+    const labelParts = [];
+    if (aiState.useCase) labelParts.push(aiState.useCase);
+    if (aiState.maxBudget) labelParts.push(`under ₹${aiState.maxBudget.toLocaleString('en-IN')}`);
+    if (aiState.category) labelParts.push(aiState.category);
+    if (aiState.brand) labelParts.push(aiState.brand);
+    const displayQuery = rawQuery || (labelParts.length ? `Show best options (${labelParts.join(', ')})` : 'Recommend a computer');
+
+    // Keep short conversation history before adding the new message
+    const history = yeMessages
+      .filter((m) => !m.isWelcome)
+      .slice(-6)
+      .map((m) => ({ role: m.role, text: String(m.text || '').slice(0, 260) }));
+
+    yeMessages.push({ role: 'user', text: displayQuery });
+    saveYeMessages();
     aiState.loading = true;
     aiState.error = '';
     renderAiModal();
+
     const liveCatalog = (D.products || []).filter((p) => p && p.active !== false);
     const prefs = {
       useCase: aiState.useCase,
@@ -2061,27 +2304,41 @@
       brand: aiState.brand,
       category: aiState.category,
     };
-    const payload = {
-      query: aiState.query.trim(),
-      prefs,
-      catalog: liveCatalog,
-    };
+    const edgeUrl = Store.aiAdvisorUrl || '';
     try {
-      const resp = await fetch('/api/ai/recommend', {
+      if (!edgeUrl) throw new Error('local');
+      const resp = await fetch(edgeUrl, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload),
+        body: JSON.stringify({ query: rawQuery || displayQuery, prefs, history }),
       });
       if (!resp.ok) throw new Error('fallback');
       const data = await resp.json();
       if (!data || !Array.isArray(data.recommendations)) throw new Error('fallback');
-      aiState.result = { ...data, engine: data.engine || (data.aiConfigured ? 'gemini' : 'catalog') };
+      aiState.result = data;
+      yeMessages.push({
+        role: 'bot',
+        text: data.summary || 'Here are the best in-stock matches I found for you!',
+        recommendations: data.showProducts === false ? [] : data.recommendations,
+        followUpPrompts: data.followUpPrompts || [],
+        warn: data.exactMatches === false || data.usedAlternatives === true,
+      });
     } catch {
-      const local = eng.recommendProducts(liveCatalog, payload.query, prefs, 3);
-      aiState.result = { ...local, engine: 'catalog', aiConfigured: false };
+      const local = eng.recommendProducts(liveCatalog, rawQuery || displayQuery, prefs, 3);
+      aiState.result = local;
+      yeMessages.push({
+        role: 'bot',
+        text: local.summary || 'Here are the best in-stock matches from Yida Computers:',
+        recommendations: local.recommendations || [],
+        followUpPrompts: ['Compare top 2 options', 'Gaming laptop under ₹80,000', 'Video editing PC'],
+        warn: local.exactMatches === false || local.usedAlternatives === true,
+      });
     } finally {
       aiState.loading = false;
+      aiState.query = '';
+      saveYeMessages();
       renderAiModal();
+      setTimeout(() => $('#aiQueryIn')?.focus(), 40);
     }
   }
 
@@ -2102,7 +2359,7 @@
   }
 
   async function boot() {
-    events(); bannerEvents(); initPwa();
+    events(); bannerEvents(); initPwa(); initAiNudge();
     try { D = await Store.init(); }
     catch (e) { console.warn(e); $('#dealsTrack').innerHTML = '<div class="empty"><b>Could not load products</b>Please check your connection and refresh.</div>'; return; }
     Store.onChange((d, why) => { D = d; onData(why); });

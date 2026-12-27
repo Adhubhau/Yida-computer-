@@ -27,7 +27,7 @@
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/store.css?v=16">
+<link rel="stylesheet" href="css/store.css?v=19">
 <script src="js/redirect.js"></script>
 <script type="application/ld+json">
 {
@@ -287,18 +287,44 @@
   </div>
 </div>
 
-<button type="button" class="ai-fab" id="aiFab" aria-label="Open AI Computer Advisor">
-  <svg class="icon" aria-hidden="true"><use href="#i-sparkles"/></svg>
-  <span>AI Advisor</span>
+<div class="ai-nudge" id="aiNudge" role="status" aria-live="polite" hidden>
+  <button type="button" class="ai-nudge-close" id="aiNudgeClose" aria-label="Dismiss tip">×</button>
+  <button type="button" class="ai-nudge-btn" id="aiNudgeBtn">
+    <span class="ai-avatar-wrap"><img class="ai-avatar-img ai-avatar-sm" src="img/yida-expert.webp" alt="Yida Expert" width="34" height="34"><i class="ai-online-dot" aria-hidden="true"></i></span>
+    <span class="ai-nudge-copy">
+      <b id="aiNudgeTitle">Yida Expert · Ask me!</b>
+      <span id="aiNudgeText">Coding, video editing or gaming PC? I’ll compare live stock.</span>
+    </span>
+  </button>
+</div>
+<button type="button" class="ai-fab ai-fab-avatar" id="aiFab" aria-label="Ask Yida Expert">
+  <span class="ai-avatar-wrap"><img class="ai-avatar-img" src="img/yida-expert.webp" alt="Yida Expert" width="38" height="38"><i class="ai-online-dot" aria-hidden="true"></i></span>
+  <span class="ai-fab-meta"><span>Yida Expert</span><small>Ask me · Online</small></span>
 </button>
 
-<div class="ecom-modal" id="aiModal" role="dialog" aria-modal="true" aria-labelledby="aiModalTitle" hidden>
-  <div class="ecom-modal-card ai-modal-card">
-    <div class="ecom-modal-head">
-      <div><h2 id="aiModalTitle">Yida AI Computer Advisor</h2><small class="ai-sub-tag" id="aiEngineBadge">Grounded in live in-stock catalog</small></div>
-      <button type="button" class="x" id="aiModalClose" aria-label="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
-    </div>
-    <div id="aiModalBody" class="ecom-modal-body ai-modal-body"></div>
+<div class="ye-chat-backdrop" id="aiModal" role="dialog" aria-modal="false" aria-labelledby="aiModalTitle" hidden>
+  <div class="ye-chat-win">
+    <header class="ye-head">
+      <div class="ye-head-left">
+        <span class="ai-avatar-wrap"><img class="ye-head-avatar" src="img/yida-expert.webp" alt="Yida Expert" width="40" height="40"><i class="ai-online-dot" aria-hidden="true"></i></span>
+        <div>
+          <h2 class="ye-head-title" id="aiModalTitle">Yida Expert</h2>
+          <small class="ye-head-sub" id="aiEngineBadge"><i></i>Online · Shopping Assistant</small>
+        </div>
+      </div>
+      <div class="ye-head-acts">
+        <button type="button" class="ye-icon-btn" id="yeFilterBtn" aria-label="Toggle filters" title="Filters"><svg class="icon" aria-hidden="true"><use href="#i-filter"/></svg></button>
+        <button type="button" class="ye-icon-btn" id="yeClearBtn" aria-label="Clear chat" title="New chat">↺</button>
+        <button type="button" class="ye-icon-btn" id="aiModalClose" aria-label="Close chat" title="Close"><svg class="icon" aria-hidden="true"><use href="#i-x"/></svg></button>
+      </div>
+    </header>
+    <div class="ye-filters" id="yeFilters" hidden></div>
+    <div class="ye-msgs" id="aiModalBody" role="log" aria-live="polite"></div>
+    <form class="ye-composer" id="yeComposer" autocomplete="off">
+      <input id="aiQueryIn" type="text" maxlength="400" placeholder="Ask Yida Expert (Marathi / Hinglish / English)…" aria-label="Message Yida Expert">
+      <button type="submit" class="ye-send-btn" id="yeSendBtn">Send</button>
+    </form>
+    <div class="ye-foot">Need custom build help? Sales: <a href="tel:+919921949444" id="yeSalesLink">9921949444</a></div>
   </div>
 </div>
 
@@ -310,11 +336,11 @@
 </div>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 
-<script src="data/seed.js?v=16" defer></script>
-<script type="module" src="js/ecommerce-engine.js?v=16"></script>
-<script type="module" src="js/ai-assistant-engine.js?v=16"></script>
-<script type="module" src="js/firebase-client.js?v=16"></script>
-<script src="js/store.js?v=16" defer></script>
-<script src="js/app.js?v=16" defer></script>
+<script src="data/seed.js?v=17" defer></script>
+<script type="module" src="js/ecommerce-engine.js?v=17"></script>
+<script type="module" src="js/ai-assistant-engine.js?v=17"></script>
+<script type="module" src="js/supabase-adapter.js?v=17"></script>
+<script src="js/store.js?v=17" defer></script>
+<script src="js/app.js?v=19" defer></script>
 </body>
 </html>
