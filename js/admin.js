@@ -25,6 +25,39 @@
   let busy = false;
   let importLogs = [];
   let importLogsLoaded = false;
+  let orders = [];
+  let ordersLoaded = false;
+  let ordersError = '';
+  let ordQ = '';
+  let ordStatus = 'all';
+  let ordPayStatus = 'all';
+  let ordDate = '';
+  let paymentSettings = null;
+  let adminSettings = null;
+  let customers = [];
+  let customersLoaded = false;
+  let customersError = '';
+  let custSearch = '';
+  let supportList = [];
+  let supportLoaded = false;
+  let supportError = '';
+  let supportFilter = 'all';
+
+  const EC = () => window.YidaEcommerce || null;
+  const slugCls = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
+  const ordBadge = (s) => `<span class="ord-badge ord-st-${esc(slugCls(s))}">${esc(s || 'Pending')}</span>`;
+  const payBadge = (s) => `<span class="ord-badge pay-${esc(slugCls(s))}">${esc(s || 'Pending')}</span>`;
+  const fmtDate = (ms) => {
+    const d = typeof ms === 'string' ? new Date(ms) : new Date(Number(ms) || Date.now());
+    return Number.isNaN(d.getTime()) ? '' : d.toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+  };
+  const safeExternalUrl = (u) => {
+    if (window.YidaImageValidation && typeof window.YidaImageValidation.safeUrl === 'function') {
+      return window.YidaImageValidation.safeUrl(u, { allowedProtocols: ['https:'], allowRelative: false, fallback: '' });
+    }
+    const raw = String(u == null ? '' : u).trim();
+    return /^https:\/\/[^\s<>"'`]+$/i.test(raw) ? raw : '';
+  };
 
   // Bulk import workbench state
   const emptyBulk = () => ({
@@ -136,6 +169,23 @@
     bulk = emptyBulk();
     importLogs = [];
     importLogsLoaded = false;
+    orders = [];
+    ordersLoaded = false;
+    ordersError = '';
+    ordQ = '';
+    ordStatus = 'all';
+    ordPayStatus = 'all';
+    ordDate = '';
+    paymentSettings = null;
+    adminSettings = null;
+    customers = [];
+    customersLoaded = false;
+    customersError = '';
+    custSearch = '';
+    supportList = [];
+    supportLoaded = false;
+    supportError = '';
+    supportFilter = 'all';
     showAuthScreen('google');
     setAuthError(msg);
   }
@@ -182,9 +232,16 @@
   /* ---------- Navigation ---------- */
   const TABS = [
     ['dashboard', 'Dashboard', 'sparkles'],
+    ['orders', 'Orders', 'cart'],
+    ['payments', 'Payment & QR', 'check'],
     ['products', 'Products & stock', 'laptop'],
     ['bulk', 'Bulk import', 'upload'],
     ['categories', 'Categories', 'tag'],
+    ['banners', 'Banners', 'sparkles'],
+    ['offers', 'Offers', 'tag'],
+    ['reviews', 'Reviews', 'award'],
+    ['customers', 'Customers', 'shield'],
+    ['support', 'Support', 'wrench'],
     ['services', 'Services', 'wrench'],
     ['settings', 'Shop info & banner', 'store'],
     ['backup', 'Backup & security', 'shield'],
@@ -216,9 +273,16 @@
     if (!m || !D) return;
     ({
       dashboard: renderDash,
+      orders: renderOrders,
+      payments: renderPaymentSettings,
       products: renderProducts,
       bulk: renderBulk,
       categories: renderCats,
+      banners: renderBanners,
+      offers: renderOffers,
+      reviews: renderReviews,
+      customers: renderCustomers,
+      support: renderSupport,
       services: renderServices,
       settings: renderSettings,
       backup: renderBackup,
@@ -227,36 +291,142 @@
 
   const top = (title, sub, right = '') => `<div class="top"><div><h1>${title}</h1>${sub ? `<p>${sub}</p>` : ''}</div><div style="display:flex;gap:8px;flex-wrap:wrap">${right}</div></div>`;
 
+  async function ensureOrdersLoaded(force = false) {
+    if (ordersLoaded && !force) return orders;
+    if (Store.needsSeed && Store.needsSeed()) {
+      orders = [];
+      ordersError = 'Firestore catalog is not initialized yet. Initialize Firestore first to accept and manage live orders.';
+      ordersLoaded = true;
+      return orders;
+    }
+    try {
+      orders = await Store.loadAllOrders();
+      ordersError = '';
+      ordersLoaded = true;
+    } catch (err) {
+      ordersError = err?.message || 'Could not load orders from Firestore.';
+      ordersLoaded = true;
+    }
+    return orders;
+  }
+
+  async function ensureCustomersLoaded(force = false) {
+    if (customersLoaded && !force) return customers;
+    try {
+      customers = await Store.loadAllCustomers();
+      customersError = '';
+      customersLoaded = true;
+    } catch (err) {
+      customersError = err?.message || 'Could not load customers from Firestore.';
+      customersLoaded = true;
+    }
+    return customers;
+  }
+
+  async function ensureSupportLoaded(force = false) {
+    if (supportLoaded && !force) return supportList;
+    try {
+      supportList = await Store.loadAllSupportRequests();
+      supportError = '';
+      supportLoaded = true;
+    } catch (err) {
+      supportError = err?.message || 'Could not load support requests from Firestore.';
+      supportLoaded = true;
+    }
+    return supportList;
+  }
+
   /* ---------- Dashboard ---------- */
   function renderDash(m) {
     const P = D.products || [];
     const out = P.filter((p) => p.stock <= 0);
-    const low = P.filter((p) => p.stock > 0 && p.stock <= lowAt());
+    const low = P.filter((p) => p.stock > 0 && p.stock <= (Number(p.lowStockAt) || lowAt()));
     const value = P.reduce((a, p) => a + (p.price || 0) * Math.max(0, p.stock || 0), 0);
     const units = P.reduce((a, p) => a + Math.max(0, p.stock || 0), 0);
     const needsSeed = Store.mode === 'firebase' && Store.needsSeed();
+    const ec = EC();
+    const st = ec ? ec.computeOrderStats(orders) : {
+      totalOrders: orders.length, newOrders: 0, pendingPayment: 0, confirmed: 0,
+      processing: 0, shipped: 0, delivered: 0, cancelled: 0, returnedRefunded: 0, verifiedSales: 0,
+    };
 
     m.innerHTML = top(
       'Dashboard',
-      'YIDA Computers · Bhushan Computer — live Firestore catalog overview.',
+      'Yida Computers · By Intus Infotech — live catalog & orders overview.',
       `<a class="btn btn-sm" href="./" target="_blank" rel="noopener">Open store ↗</a>
+       <button type="button" class="btn btn-sm" data-view="orders">${icon('cart')} Orders (${orders.length})</button>
        <button type="button" class="btn btn-sm" data-view="bulk">${icon('upload')} Bulk import</button>
        <button type="button" class="btn btn-sm btn-primary" data-new>${icon('plus')} Add product</button>`,
     ) +
       (needsSeed ? `<div class="panel" style="border-color:#fb641b;background:#fff8f5"><h2>Initialize empty Firestore database</h2><p class="hint">Your Firestore database has no storeConfig yet. Publish the initial catalog once using safe chunked writes.</p><button type="button" class="btn btn-primary" id="seedFbBtn" style="margin-top:10px">${icon('database')} Initialize Firestore catalog</button></div>` : '') + `
       <div class="stats">
-        <div class="stat">${icon('laptop')}<small>Total products</small><b>${P.length}</b></div>
+        <div class="stat">${icon('database')}<small>Total Sales (Verified)</small><b>${fmt(st.verifiedSales)}</b><small style="letter-spacing:0;text-transform:none">From verified payments only</small></div>
+        <div class="stat">${icon('laptop')}<small>Total products</small><b>${P.length}</b><small style="letter-spacing:0;text-transform:none">${units} units · ${fmt(value)}</small></div>
         <div class="stat bad">${icon('x')}<small>Out of stock</small><b>${out.length}</b></div>
-        <div class="stat warn">${icon('bolt')}<small>Low stock (≤${lowAt()})</small><b>${low.length}</b></div>
-        <div class="stat">${icon('database')}<small>Stock value</small><b>${fmt(value)}</b><small style="letter-spacing:0;text-transform:none">${units} units</small></div>
+        <div class="stat warn">${icon('bolt')}<small>Low stock</small><b>${low.length}</b></div>
+      </div>
+      <div class="stats-orders">
+        <div class="stat-mini"><small>Total Orders</small><b>${st.totalOrders}</b></div>
+        <div class="stat-mini warn"><small>New Orders</small><b>${st.newOrders}</b></div>
+        <div class="stat-mini warn"><small>Pending Payment</small><b>${st.pendingPayment}</b></div>
+        <div class="stat-mini info"><small>Confirmed</small><b>${st.confirmed}</b></div>
+        <div class="stat-mini info"><small>Processing / Packed</small><b>${st.processing}</b></div>
+        <div class="stat-mini info"><small>Shipped / OFD</small><b>${st.shipped}</b></div>
+        <div class="stat-mini ok"><small>Delivered</small><b>${st.delivered}</b></div>
+        <div class="stat-mini bad"><small>Cancelled</small><b>${st.cancelled}</b></div>
+        <div class="stat-mini bad"><small>Return / Refund</small><b>${st.returnedRefunded}</b></div>
+        <div class="stat-mini ok"><small>Verified Revenue</small><b>${fmt(st.verifiedSales)}</b></div>
+      </div>
+      <div class="panel"><h2>Recent orders <button type="button" class="btn btn-sm" data-view="orders" style="margin-left:auto">View all orders</button></h2>
+        ${ordersError ? `<p class="hint">${esc(ordersError)}</p>` : (orders.length ? `<div class="table-wrap"><table class="bulk-table"><thead><tr><th>Order ID</th><th>Customer</th><th>Total</th><th>Order Status</th><th>Payment</th><th>Date</th><th></th></tr></thead><tbody>
+        ${orders.slice(0, 8).map((o) => `<tr><td><b class="mono">${esc(o.orderId)}</b></td><td>${esc(o.customerName)}<br><small>${esc(o.customerPhone)}</small></td><td><b>${fmt(o.total)}</b></td><td>${ordBadge(o.status)}</td><td>${payBadge(o.paymentStatus)}</td><td>${esc(fmtDate(o.createdAt))}</td><td><button type="button" class="btn btn-sm" data-openorder="${esc(o.orderId)}">Manage</button></td></tr>`).join('')}
+        </tbody></table></div>` : `<p class="hint">${ordersLoaded ? 'No customer orders yet.' : 'Loading order metrics…'}</p>`)}
+      </div>
+      <div class="dash-split">
+        <div class="panel"><h2>Best-selling products <small class="hint">From non-cancelled orders</small></h2>
+          ${(() => {
+            const byProd = new Map();
+            orders.forEach((o) => {
+              if (!o || ['Cancelled', 'Returned', 'Refunded'].includes(o.status)) return;
+              (o.items || []).forEach((it) => {
+                const key = it.id || it.name;
+                const prev = byProd.get(key) || { name: it.name || key, units: 0, rev: 0 };
+                prev.units += Number(it.qty) || 1;
+                prev.rev += (Number(it.price) || 0) * (Number(it.qty) || 1);
+                byProd.set(key, prev);
+              });
+            });
+            const topSold = [...byProd.values()].sort((a, b) => b.units - a.units || b.rev - a.rev).slice(0, 6);
+            return topSold.length
+              ? `<div class="table-wrap"><table class="bulk-table"><thead><tr><th>Product</th><th>Units</th><th>Revenue</th></tr></thead><tbody>${topSold.map((x) => `<tr><td>${esc(x.name)}</td><td><b>${x.units}</b></td><td>${fmt(x.rev)}</td></tr>`).join('')}</tbody></table></div>`
+              : '<p class="hint">Best-selling analytics appear as soon as orders are placed.</p>';
+          })()}
+        </div>
+        <div class="panel"><h2>Recent support activity <button type="button" class="btn btn-sm" data-view="support" style="margin-left:auto">Open inbox</button></h2>
+          ${supportError ? `<p class="hint">${esc(supportError)}</p>` : (supportList.length
+            ? supportList.slice(0, 5).map((s) => `<div style="padding:8px 0;border-bottom:1px solid #eef0f3;display:flex;justify-content:space-between;gap:8px;align-items:flex-start"><div><b style="font-size:13px">${esc(s.subject)}</b><br><small style="color:#667085">${esc(s.name)} · ${esc(fmtDate(s.createdAt))}</small></div><span class="sr-badge sr-st-${esc(slugCls(s.status || 'Open'))}">${esc(s.status || 'Open')}</span></div>`).join('')
+            : `<p class="hint">${supportLoaded ? 'No customer support tickets yet.' : 'Loading support tickets…'}</p>`)}
+        </div>
       </div>
       <div class="panel"><h2>Low stock &amp; out of stock alerts <small class="hint">Atomic transactional stock updates</small></h2>
         <div class="rows">${[...out, ...low].slice(0, 25).map(rowHTML).join('') || '<p class="hint">All products are well stocked.</p>'}</div></div>
       <div class="panel"><h2>Quick actions</h2><div style="display:flex;gap:10px;flex-wrap:wrap">
+        <button type="button" class="btn" data-view="orders">${icon('cart')} Manage orders</button>
+        <button type="button" class="btn" data-view="payments">${icon('check')} UPI QR &amp; payment settings</button>
         <button type="button" class="btn" data-view="products">${icon('laptop')} Manual catalog</button>
         <button type="button" class="btn" data-view="bulk">${icon('upload')} Bulk CSV / Excel / ZIP import</button>
-        <button type="button" class="btn" data-view="settings">${icon('sparkles')} Shop info &amp; banner</button>
+        <button type="button" class="btn" data-view="banners">${icon('sparkles')} Banners</button>
+        <button type="button" class="btn" data-view="offers">${icon('tag')} Offers</button>
+        <button type="button" class="btn" data-view="customers">${icon('shield')} Customers</button>
+        <button type="button" class="btn" data-view="support">${icon('wrench')} Support inbox</button>
         <button type="button" class="btn" data-view="backup">${icon('database')} Export backup</button></div></div>`;
+
+    if (!ordersLoaded) {
+      ensureOrdersLoaded().then(() => { if (view === 'dashboard') renderDash(m); });
+    }
+    if (!supportLoaded) {
+      ensureSupportLoaded().then(() => { if (view === 'dashboard') renderDash(m); });
+    }
 
     const seedBtn = $('#seedFbBtn');
     if (seedBtn) {
@@ -283,7 +453,7 @@
     return `<div class="row" data-id="${esc(p.id)}">
       <img src="${esc(thumb)}" alt="" loading="lazy">
       <div>
-        <b>${esc(p.name)}${p.sku ? `<span class="sku-chip">SKU: ${esc(p.sku)}</span>` : ''}</b>
+        <b>${esc(p.name)}${p.active === false ? '<span class="badge-inactive">HIDDEN</span>' : ''}${p.sku ? `<span class="sku-chip">SKU: ${esc(p.sku)}</span>` : ''}</b>
         <small>${esc(p.brand || 'Unbranded')} · ${esc(cat ? cat.name : p.category)} · ${fmt(p.price)} <s style="color:var(--dim)">${p.mrp > p.price ? fmt(p.mrp) : ''}</s> ${disc(p.mrp, p.price) ? `<span style="color:var(--ok)">-${disc(p.mrp, p.price)}%</span>` : ''}</small>
         <div class="tags">${(p.tags || []).map((t) => `<span class="badge ${esc(t)}">${t === 'hot' ? 'Hot deal' : esc(t)}</span>`).join('')}</div>
       </div>
@@ -295,6 +465,7 @@
       </div>
       <div class="row-actions">
         <button type="button" class="btn btn-sm" data-edit>Edit</button>
+        <button type="button" class="btn btn-sm" data-toggle-active="${esc(p.id)}" title="${p.active === false ? 'Show on storefront' : 'Archive / hide from storefront'}">${p.active === false ? 'Restore' : 'Archive'}</button>
         <button type="button" class="btn btn-sm btn-danger" data-del aria-label="Delete ${esc(p.name)}">Delete</button>
       </div>
     </div>`;
@@ -417,6 +588,22 @@
     if (e.target.closest('[data-new]')) { openEditor(null); return; }
     const ed = e.target.closest('[data-edit]');
     if (ed) { openEditor(ed.closest('.row').dataset.id); return; }
+    const tog = e.target.closest('[data-toggle-active]');
+    if (tog) {
+      const id = tog.dataset.toggleActive;
+      const p = D.products.find((x) => x.id === id);
+      if (!p) return;
+      const nextActive = p.active === false;
+      try {
+        await Store.updateProduct(id, { ...p, active: nextActive }, { expectedRev: p.rev });
+        D = Store.get();
+        render();
+        toast(nextActive ? 'Product restored to storefront' : 'Product archived (hidden from storefront)', false, true);
+      } catch (err) {
+        handleErr(err);
+      }
+      return;
+    }
     const del = e.target.closest('[data-del]');
     if (del) {
       const id = del.closest('.row') ? del.closest('.row').dataset.id : del.dataset.del;
@@ -479,6 +666,8 @@
         <div class="disc-preview" id="discPrev">Discount: ${disc(p.mrp, p.price)}%</div>
         <label class="field">RAM in GB (for filters)<input name="ram" type="number" min="0" max="4096" inputmode="numeric" value="${esc(p.ram || '')}" placeholder="e.g. 16"></label>
         <label class="field">SSD in GB (for filters)<input name="ssd" type="number" min="0" max="65536" inputmode="numeric" value="${esc(p.ssd || '')}" placeholder="e.g. 512 (1 TB = 1024)"></label>
+        <label class="field">Low-stock alert threshold<input name="lowStockAt" type="number" min="0" max="1000" inputmode="numeric" value="${esc(p.lowStockAt ?? '')}" placeholder="Default (${lowAt()})"></label>
+        <div class="toggle full"><span>Active / visible on storefront<small>Turn off to hide this product from customers without deleting it</small></span><label class="switch"><input type="checkbox" name="active" ${p.active !== false ? 'checked' : ''}><i></i><span class="sr">Active</span></label></div>
         <div class="field full">Tags<div class="checks">${TAGS.map(([t, n]) => `<label class="check"><input type="checkbox" name="tag" value="${t}" ${(p.tags || []).includes(t) ? 'checked' : ''}> ${n}</label>`).join('')}</div></div>
         <label class="field full">Key highlights (comma separated)<input name="highlights" value="${esc((p.highlights || []).join(', '))}" placeholder="Ryzen 5, 16GB RAM, 512GB SSD, 15.6&quot; FHD"></label>
         <label class="field full">Full specs (one per line, "Name: value")<textarea name="specs" rows="5" placeholder="Processor: Intel Core i5-12450H&#10;RAM: 16 GB DDR5">${esc(Object.entries(p.specs || {}).map(([k, v]) => k + ': ' + v).join('\n'))}</textarea></label>
@@ -658,6 +847,8 @@
       desc: f.desc.value.trim(),
       ram: f.ram.value ? Math.floor(Number(f.ram.value)) : null,
       ssd: f.ssd.value ? Math.floor(Number(f.ssd.value)) : null,
+      lowStockAt: f.lowStockAt && f.lowStockAt.value !== '' ? Math.max(0, Math.floor(Number(f.lowStockAt.value) || 0)) : null,
+      active: f.active ? f.active.checked : true,
       images: cleanImgs,
     };
 
@@ -1408,12 +1599,559 @@
     });
   }
 
+  /* ---------- Orders Management & Manual Payment Verification ---------- */
+  function filteredOrders() {
+    const q = ordQ.trim().toLowerCase();
+    return orders.filter((o) => {
+      if (ordStatus !== 'all' && o.status !== ordStatus) return false;
+      if (ordPayStatus !== 'all' && o.paymentStatus !== ordPayStatus) return false;
+      if (ordDate) {
+        const dStr = new Date(Number(o.createdAt) || 0).toISOString().slice(0, 10);
+        if (dStr !== ordDate) return false;
+      }
+      if (!q) return true;
+      return [o.orderId, o.customerName, o.customerEmail, o.customerPhone, o.trackingNumber].join(' ').toLowerCase().includes(q);
+    });
+  }
+
+  function renderOrders(m) {
+    const ec = EC();
+    const orderStatuses = ec ? ec.ORDER_STATUSES : ['Pending', 'Payment Verification', 'Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Return Requested', 'Returned', 'Refund Pending', 'Refunded'];
+    const payStatuses = ec ? ec.PAYMENT_STATUSES : ['Pending', 'Submitted', 'Verified', 'Rejected', 'Refunded'];
+    const list = filteredOrders();
+
+    m.innerHTML = top(
+      'Orders',
+      'Review customer orders, manually verify UPI UTR & receipts, update shipping status, and manage cancellations/refunds.',
+      `<button type="button" class="btn btn-sm" id="ordRefreshBtn">Refresh Orders</button>`,
+    ) + `
+      <div class="panel">
+        ${ordersError ? `<div class="safe-note" style="background:#fff4e5;border-color:#f5b971;color:#7a4100">${esc(ordersError)}</div>` : ''}
+        <div class="ord-filters">
+          <input id="ordSearch" type="search" placeholder="Search Order ID, name, email, phone, tracking #" value="${esc(ordQ)}">
+          <select id="ordStatusF"><option value="all">All Order Statuses</option>${orderStatuses.map((s) => `<option value="${esc(s)}" ${ordStatus === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+          <select id="ordPayF"><option value="all">All Payment Statuses</option>${payStatuses.map((s) => `<option value="${esc(s)}" ${ordPayStatus === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select>
+          <input id="ordDateF" type="date" value="${esc(ordDate)}" aria-label="Filter by date">
+        </div>
+        <div class="table-wrap">
+          <table class="bulk-table">
+            <thead><tr><th>Order ID</th><th>Customer</th><th>Items</th><th>Total</th><th>Method</th><th>Order Status</th><th>Payment</th><th>Date</th><th></th></tr></thead>
+            <tbody id="ordTableBody">
+              ${list.map((o) => `<tr>
+                <td><b class="mono">${esc(o.orderId)}</b></td>
+                <td>${esc(o.customerName)}<br><small>${esc(o.customerPhone)} · ${esc(o.customerEmail)}</small></td>
+                <td>${(o.items || []).reduce((a, x) => a + (Number(x.qty) || 1), 0)} item(s)</td>
+                <td><b>${fmt(o.total)}</b></td>
+                <td>${esc(o.deliveryMethod)}</td>
+                <td>${ordBadge(o.status)}</td>
+                <td>${payBadge(o.paymentStatus)}</td>
+                <td>${esc(fmtDate(o.createdAt))}</td>
+                <td><button type="button" class="btn btn-sm btn-primary" data-openorder="${esc(o.orderId)}">Open</button></td>
+              </tr>`).join('') || `<tr><td colspan="9" style="text-align:center;color:#667085;padding:24px">${ordersLoaded ? 'No orders match your filters.' : 'Loading orders…'}</td></tr>`}
+            </tbody>
+          </table>
+        </div>
+      </div>`;
+
+    if (!ordersLoaded) {
+      ensureOrdersLoaded().then(() => { if (view === 'orders') renderOrders(m); });
+    }
+    $('#ordRefreshBtn')?.addEventListener('click', async () => {
+      await ensureOrdersLoaded(true);
+      toast('Orders refreshed', false, true);
+      renderOrders(m);
+    });
+    $('#ordSearch')?.addEventListener('input', (e) => { ordQ = e.target.value; renderOrders(m); const el = $('#ordSearch'); if (el) { el.focus(); el.setSelectionRange(ordQ.length, ordQ.length); } });
+    $('#ordStatusF')?.addEventListener('change', (e) => { ordStatus = e.target.value; renderOrders(m); });
+    $('#ordPayF')?.addEventListener('change', (e) => { ordPayStatus = e.target.value; renderOrders(m); });
+    $('#ordDateF')?.addEventListener('change', (e) => { ordDate = e.target.value; renderOrders(m); });
+  }
+
+  async function openOrderModal(orderId) {
+    $('#editor').innerHTML = `<h2 id="edTitle">Order ${esc(orderId)} <button type="button" class="btn btn-icon" data-edclose aria-label="Close">${icon('x')}</button></h2><p class="hint">Loading order, payment proof, and timeline…</p>`;
+    $('#editorModal').classList.add('open');
+    document.body.style.overflow = 'hidden';
+
+    let bundle;
+    try {
+      bundle = await Store.loadOrderBundle(orderId);
+    } catch (err) {
+      $('#editor').innerHTML = `<h2 id="edTitle">Order Error <button type="button" class="btn btn-icon" data-edclose aria-label="Close">${icon('x')}</button></h2><p class="hint">${esc(err?.message || 'Could not load order details.')}</p>`;
+      return;
+    }
+
+    const o = bundle.order;
+    const p = bundle.payment || { status: o.paymentStatus, utr: '', screenshotUrl: '', screenshotStatus: 'none', adminNote: '' };
+    const t = bundle.tracking || { events: [] };
+    const ec = EC();
+    const orderStatuses = ec ? ec.ORDER_STATUSES : ['Pending', 'Payment Verification', 'Confirmed', 'Processing', 'Packed', 'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled', 'Return Requested', 'Returned', 'Refund Pending', 'Refunded'];
+    const allowedNext = orderStatuses.filter((s) => !ec || ec.canTransitionOrderStatus(o.status, s));
+    const events = Array.isArray(t.events) ? t.events.slice().reverse() : [];
+    const safeProofUrl = p.screenshotUrl ? safeImg(p.screenshotUrl) : '';
+    const hasProofImg = Boolean(p.screenshotUrl && safeProofUrl && safeProofUrl !== 'favicon.svg');
+
+    $('#editor').innerHTML = `
+      <h2 id="edTitle">Order ${esc(o.orderId)} <button type="button" class="btn btn-icon" data-edclose aria-label="Close">${icon('x')}</button></h2>
+      <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:14px">${ordBadge(o.status)} ${payBadge(p.status)} <span class="badge">${esc(o.deliveryMethod)}</span></div>
+      <div class="ord-grid">
+        <div class="ord-box">
+          <h3>Customer &amp; Delivery</h3>
+          <p><b>${esc(o.customerName)}</b></p>
+          <p>Email: ${esc(o.customerEmail)}</p>
+          <p>Mobile: ${esc(o.customerPhone)}</p>
+          ${o.shippingAddress ? `<p style="margin-top:6px"><b>Address:</b><br>${esc(o.shippingAddress.line1)}${o.shippingAddress.landmark ? `, ${esc(o.shippingAddress.landmark)}` : ''}<br>${esc(o.shippingAddress.city)}, ${esc(o.shippingAddress.state)} — <b>${esc(o.shippingAddress.pincode)}</b></p>` : '<p style="margin-top:6px"><b>Store Pickup</b></p>'}
+          ${o.cancelReason ? `<p style="color:#b91c1c;margin-top:6px"><b>Cancel Reason:</b> ${esc(o.cancelReason)}</p>` : ''}
+          ${o.returnReason ? `<p style="color:#b45309;margin-top:6px"><b>Return Reason:</b> ${esc(o.returnReason)}</p>` : ''}
+        </div>
+        <div class="ord-box">
+          <h3>UPI Payment Verification</h3>
+          <p><b>Amount:</b> ${fmt(o.total)} · <b>UPI ID:</b> ${esc(p.upiId || '-')}</p>
+          <p><b>UTR / Ref:</b> <span class="mono">${esc(p.utr || 'Not submitted')}</span></p>
+          <p><b>Proof Status:</b> ${esc(p.screenshotStatus || 'none')}${p.verifiedBy ? ` · Verified by ${esc(p.verifiedBy)}` : ''}</p>
+          ${hasProofImg ? `<a href="${esc(safeExternalUrl(p.screenshotUrl))}" target="_blank" rel="noopener"><img src="${esc(safeProofUrl)}" alt="Payment screenshot" class="ord-proof-img"></a>` : '<p class="hint">No private screenshot uploaded.</p>'}
+          <label class="field" style="margin-top:8px">Verification Note<input id="payVerifyNote" value="${esc(p.adminNote || '')}" placeholder="e.g. Credited in bank statement"></label>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:8px">
+            <button type="button" class="btn btn-sm btn-primary" data-payact="Verified" ${p.status === 'Verified' || p.status === 'Refunded' ? 'disabled' : ''}>Verify Payment</button>
+            <button type="button" class="btn btn-sm btn-danger" data-payact="Rejected" ${p.status === 'Verified' || p.status === 'Refunded' ? 'disabled' : ''}>Reject Payment</button>
+            <button type="button" class="btn btn-sm" data-payact="Refunded" ${p.status !== 'Verified' ? 'disabled' : ''}>Mark Refunded</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="ord-box" style="margin-bottom:14px">
+        <h3>Ordered Items</h3>
+        <table class="ord-items-tbl"><thead><tr><th>Product</th><th>SKU</th><th>Qty</th><th>Price</th><th>Total</th></tr></thead><tbody>
+          ${(o.items || []).map((it) => `<tr><td>${esc(it.name)}</td><td>${esc(it.sku || '-')}</td><td>${it.qty}</td><td>${fmt(it.price)}</td><td><b>${fmt(it.lineTotal || it.price * it.qty)}</b></td></tr>`).join('')}
+        </tbody></table>
+        <p style="text-align:right;margin-top:6px">Subtotal: ${fmt(o.subtotal)} · Delivery: ${fmt(o.deliveryCharge)} · <b>Grand Total: ${fmt(o.total)}</b></p>
+      </div>
+
+      <form class="form ord-box" id="ordUpdateForm" style="margin-bottom:14px">
+        <h3 class="full">Status, Shipping &amp; Internal Notes</h3>
+        <label class="field">Order Status<select name="status">${allowedNext.map((s) => `<option value="${esc(s)}" ${o.status === s ? 'selected' : ''}>${esc(s)}</option>`).join('')}</select></label>
+        <label class="field">Estimated Delivery<input name="estimatedDelivery" value="${esc(o.estimatedDelivery || '')}" placeholder="e.g. 28 Dec 2026"></label>
+        <label class="field">Courier Name<input name="courierName" value="${esc(o.courierName || '')}" placeholder="e.g. BlueDart / DTDC"></label>
+        <label class="field">Tracking Number<input name="trackingNumber" value="${esc(o.trackingNumber || '')}" placeholder="AWB / Tracking #"></label>
+        <label class="field full">Courier Tracking URL (https://)<input name="trackingUrl" type="url" value="${esc(o.trackingUrl || '')}" placeholder="https://..."></label>
+        <label class="field full">Cancel Reason (if setting Cancelled)<input name="cancelReason" value="${esc(o.cancelReason || '')}" placeholder="Optional reason"></label>
+        <label class="field full">Admin Internal Note<textarea name="adminNote" rows="2">${esc(o.adminNote || '')}</textarea></label>
+        <label class="check full"><input type="checkbox" name="restoreStock"> Restore ordered item stock to catalog when cancelling</label>
+        <div class="full" style="display:flex;gap:8px;justify-content:flex-end">
+          <button type="button" class="btn" data-edclose>Close</button>
+          <button type="submit" class="btn btn-primary" id="ordSaveBtn">${icon('check')} Save Order Updates</button>
+        </div>
+      </form>
+
+      <div class="ord-box">
+        <h3>Order History Timeline</h3>
+        <div class="ord-timeline">${events.map((ev) => `<div class="ord-tl-it"><b>${esc(ev.status)}</b><p>${esc(ev.note || '')}</p><small>${esc(fmtDate(ev.at))} · ${esc(ev.by || '')}</small></div>`).join('') || '<p class="hint">No history yet.</p>'}</div>
+      </div>`;
+
+    $$('[data-payact]').forEach((b) => b.addEventListener('click', async () => {
+      const decision = b.dataset.payact;
+      const ok = await confirmDialog({
+        title: `Mark payment as ${decision}?`,
+        message: `Update payment status for ${o.orderId} to ${decision}?`,
+        okText: `Mark ${decision}`,
+        danger: decision === 'Rejected',
+      });
+      if (!ok) return;
+      try {
+        await Store.adminVerifyPayment({ orderId: o.orderId, decision, adminNote: ($('#payVerifyNote')?.value || '').trim() });
+        await ensureOrdersLoaded(true);
+        toast(`Payment marked ${decision}`, false, true);
+        openOrderModal(o.orderId);
+        if (view === 'orders' || view === 'dashboard') render();
+      } catch (err) {
+        handleErr(err);
+      }
+    }));
+
+    $('#ordUpdateForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const btn = $('#ordSaveBtn');
+      btn.disabled = true;
+      try {
+        await Store.adminUpdateOrder({
+          orderId: o.orderId,
+          status: f.status.value,
+          estimatedDelivery: f.estimatedDelivery.value.trim(),
+          courierName: f.courierName.value.trim(),
+          trackingNumber: f.trackingNumber.value.trim(),
+          trackingUrl: f.trackingUrl.value.trim(),
+          cancelReason: f.cancelReason.value.trim(),
+          adminNote: f.adminNote.value.trim(),
+          restoreStock: f.restoreStock.checked,
+        });
+        await ensureOrdersLoaded(true);
+        D = Store.get();
+        toast('Order updated live', false, true);
+        openOrderModal(o.orderId);
+        if (view === 'orders' || view === 'dashboard') render();
+      } catch (err) {
+        handleErr(err);
+        btn.disabled = false;
+      }
+    });
+  }
+
+  document.addEventListener('click', (e) => {
+    const ob = e.target.closest('[data-openorder]');
+    if (ob) openOrderModal(ob.dataset.openorder);
+  });
+
+  /* ---------- Payment & UPI QR Settings (/payment_settings/public) ---------- */
+  async function renderPaymentSettings(m) {
+    if (!paymentSettings) {
+      m.innerHTML = top('Payment & QR settings', 'Loading payment configuration…');
+      try { paymentSettings = await Store.loadPaymentSettings(); }
+      catch { paymentSettings = { enabled: false, upiId: '', payeeName: 'Yida Computers', qrImageUrl: '', instructions: '', deliveryCharge: 0, freeDeliveryAbove: 0, pickupInstructions: '' }; }
+    }
+    const ps = paymentSettings;
+    const qrSafe = ps.qrImageUrl ? safeImg(ps.qrImageUrl) : '';
+    const hasQr = Boolean(ps.qrImageUrl && qrSafe && qrSafe !== 'favicon.svg');
+
+    m.innerHTML = top('Payment & UPI QR settings', 'Configure dynamic UPI QR code, payee details, delivery fee, and pickup instructions shown at checkout.') + `
+      <div class="safe-note" style="background:#f0f6ff;border-color:#bfdbfe;color:#1e40af">
+        <b>Firebase Spark Plan Note:</b> Because this project does not assume paid billing or Cloud Functions, payment screenshots use optional private Firebase Storage (<code>paymentProofs/{orderId}/{uid}/...</code>). If Storage is not yet enabled, customers can still submit their UTR reference ID safely and share the screenshot via Sales WhatsApp (9921949444).
+      </div>
+      <form class="panel form" id="paySetForm">
+        <div class="toggle full"><span>Enable Online UPI Checkout<small>When enabled, customers see your UPI QR code and UTR submission form at checkout</small></span><label class="switch"><input type="checkbox" name="enabled" ${ps.enabled ? 'checked' : ''}><i></i><span class="sr">Enable UPI Checkout</span></label></div>
+        <label class="field">UPI ID (VPA)<input name="upiId" value="${esc(ps.upiId || '')}" placeholder="e.g. yidacomputers@okaxis"></label>
+        <label class="field">Payee Name<input name="payeeName" value="${esc(ps.payeeName || 'Yida Computers')}" placeholder="Yida Computers"></label>
+        <label class="field full">UPI QR Code Image URL (HTTPS only — JPEG/PNG/WebP)<input name="qrImageUrl" type="url" id="qrUrlInput" value="${esc(ps.qrImageUrl || '')}" placeholder="https://... hosted QR image URL"></label>
+        <div class="field full">Live QR Preview<div class="qr-prev-box" id="qrPrevBox">${hasQr ? `<img src="${esc(qrSafe)}" alt="UPI QR Preview">` : 'Paste a valid https:// QR image URL above to preview before saving'}</div></div>
+        <label class="field full">Customer Payment Instructions<textarea name="instructions" rows="2" placeholder="Scan the QR, pay the exact order total, and enter your 12-digit UTR number.">${esc(ps.instructions || '')}</textarea></label>
+        <label class="field">Home Delivery Charge (₹)<input name="deliveryCharge" type="number" min="0" max="50000" value="${esc(ps.deliveryCharge ?? 0)}"></label>
+        <label class="field">Free Delivery Above (₹, 0 = disabled)<input name="freeDeliveryAbove" type="number" min="0" max="1000000" value="${esc(ps.freeDeliveryAbove ?? 0)}"></label>
+        <label class="field full">Store Pickup Instructions<textarea name="pickupInstructions" rows="2" placeholder="Pick up your order after payment verification. Call Sales 9921949444 for pickup hours.">${esc(ps.pickupInstructions || '')}</textarea></label>
+        <div class="sticky-save full"><button type="submit" class="btn btn-primary" id="paySetSaveBtn">${icon('check')} Save Payment &amp; QR Settings</button></div>
+      </form>`;
+
+    $('#qrUrlInput')?.addEventListener('input', (e) => {
+      const val = e.target.value.trim();
+      const box = $('#qrPrevBox');
+      if (!val) { box.textContent = 'Paste a valid https:// QR image URL above to preview before saving'; return; }
+      const iv = window.YidaImageValidation;
+      const check = iv ? iv.validateImageUrl(val, { allowRelative: false }) : { ok: /^https:\/\/[^\s<>"'`]+$/.test(val), url: val };
+      if (!check.ok) { box.textContent = check.error || 'Enter a safe https:// QR image URL.'; return; }
+      box.innerHTML = `<img src="${esc(check.url)}" alt="UPI QR Preview">`;
+    });
+
+    $('#paySetForm')?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      const ec = EC();
+      const upiCheck = ec ? ec.validateUpiId(f.upiId.value.trim()) : { ok: true, upiId: f.upiId.value.trim() };
+      if (!upiCheck.ok) { toast(upiCheck.error, true); return; }
+      const rawQr = f.qrImageUrl.value.trim();
+      let cleanQr = '';
+      if (rawQr) {
+        const iv = window.YidaImageValidation;
+        const qrCheck = iv ? iv.validateImageUrl(rawQr, { allowRelative: false }) : { ok: /^https:\/\/[^\s<>"'`]+$/.test(rawQr), url: rawQr, error: 'Enter a valid https:// image URL.' };
+        if (!qrCheck.ok) { toast(qrCheck.error, true); return; }
+        cleanQr = qrCheck.url;
+      }
+      const btn = $('#paySetSaveBtn');
+      btn.disabled = true;
+      try {
+        paymentSettings = await Store.savePaymentSettings({
+          enabled: f.enabled.checked,
+          upiId: upiCheck.upiId,
+          payeeName: f.payeeName.value.trim() || 'Yida Computers',
+          qrImageUrl: cleanQr,
+          instructions: f.instructions.value.trim(),
+          deliveryCharge: Math.max(0, Math.round(Number(f.deliveryCharge.value) || 0)),
+          freeDeliveryAbove: Math.max(0, Math.round(Number(f.freeDeliveryAbove.value) || 0)),
+          pickupInstructions: f.pickupInstructions.value.trim(),
+        });
+        toast('Payment & QR settings saved live', false, true);
+        renderPaymentSettings(m);
+      } catch (err) {
+        handleErr(err);
+        btn.disabled = false;
+      }
+    });
+  }
+
+  /* ---------- Banners CRUD ---------- */
+  function renderBanners(m) {
+    const list = (D.banners || []).slice().sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+    m.innerHTML = top('Banners', 'Manage promotional hero banners displayed on the storefront carousel.') + `
+      <div class="panel"><h2>Add new banner</h2>
+        <form id="bnAddForm" class="adm-inline-form">
+          <label class="field">Title *<input name="title" required maxlength="120" placeholder="Festive Laptop Sale"></label>
+          <label class="field">Kicker / Tag<input name="kicker" maxlength="60" placeholder="LIMITED OFFER"></label>
+          <label class="field full">Subtitle<input name="subtitle" maxlength="240" placeholder="Up to 25% off gaming & business laptops."></label>
+          <label class="field">Image URL (https:// or img/...)<input name="image" maxlength="1000" placeholder="https://... or leave blank for hero video"></label>
+          <label class="field">Link URL (#shop, #deals, https://...)<input name="href" maxlength="300" value="#shop"></label>
+          <label class="field">Button text<input name="cta" maxlength="40" value="Shop now"></label>
+          <label class="field">Background hex color<input name="bgColor" maxlength="20" value="#0f4cc4"></label>
+          <label class="field">Sort order<input name="sortOrder" type="number" min="0" value="${list.length}"></label>
+          <label class="field" style="flex-direction:row;align-items:center;gap:8px;padding-top:18px"><input name="active" type="checkbox" checked> Active on storefront</label>
+          <div class="full"><button type="submit" class="btn btn-primary">${icon('plus')} Save banner</button></div>
+        </form>
+      </div>
+      <div class="panel"><h2>Active &amp; saved banners (${list.length})</h2>
+        <div class="adm-grid-cards">${list.map((b) => `<div class="adm-item-card">
+          ${b.image ? `<img class="adm-bn-thumb" src="${esc(safeImg(b.image))}" alt="">` : `<div class="adm-bn-thumb" style="background:${esc(b.bgColor || '#0f4cc4')};display:grid;place-items:center;color:#fff;font-size:12px;font-weight:700">Hero Video Slide</div>`}
+          <div class="adm-card-head"><h3>${esc(b.title)}</h3><span class="sr-badge ${b.active === false ? 'sr-st-closed' : 'sr-st-resolved'}">${b.active === false ? 'Hidden' : 'Active'}</span></div>
+          <p>${esc(b.subtitle || '')}</p>
+          <small style="color:#667085">Link: ${esc(b.href || '#shop')} · Order: ${Number(b.sortOrder) || 0}</small>
+          <div class="adm-card-acts">
+            <button type="button" class="btn btn-sm" data-bntog="${esc(b.id)}">${b.active === false ? 'Activate' : 'Hide'}</button>
+            <button type="button" class="btn btn-sm btn-danger" data-bndel="${esc(b.id)}">Delete</button>
+          </div>
+        </div>`).join('') || '<p class="hint">No custom banners yet. The storefront currently displays the default hero video slide.</p>'}</div>
+      </div>`;
+    $('#bnAddForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await Store.saveBanner({
+          title: f.title.value.trim(),
+          kicker: f.kicker.value.trim(),
+          subtitle: f.subtitle.value.trim(),
+          image: f.image.value.trim(),
+          href: f.href.value.trim() || '#shop',
+          cta: f.cta.value.trim() || 'Shop now',
+          bgColor: f.bgColor.value.trim() || '#0f4cc4',
+          sortOrder: Number(f.sortOrder.value) || 0,
+          active: f.active.checked,
+        }, true);
+        D = Store.get();
+        renderBanners(m);
+        toast('Banner saved live', false, true);
+      } catch (err) { handleErr(err); }
+    });
+    $$('[data-bntog]', m).forEach((btn) => btn.addEventListener('click', async () => {
+      const b = (D.banners || []).find((x) => x.id === btn.dataset.bntog);
+      if (!b) return;
+      try {
+        await Store.saveBanner({ ...b, active: b.active === false }, false);
+        D = Store.get();
+        renderBanners(m);
+        toast('Banner status updated', false, true);
+      } catch (err) { handleErr(err); }
+    }));
+    $$('[data-bndel]', m).forEach((btn) => btn.addEventListener('click', async () => {
+      const ok = await confirmDialog({ title: 'Delete banner?', message: 'Remove this banner from Firestore?', okText: 'Delete', danger: true });
+      if (!ok) return;
+      try {
+        await Store.deleteBanner(btn.dataset.bndel);
+        D = Store.get();
+        renderBanners(m);
+        toast('Banner deleted', false, true);
+      } catch (err) { handleErr(err); }
+    }));
+  }
+
+  /* ---------- Offers CRUD ---------- */
+  function renderOffers(m) {
+    const list = (D.offers || []).slice().sort((a, b) => (Number(a.sortOrder) || 0) - (Number(b.sortOrder) || 0));
+    m.innerHTML = top('Offers & campaigns', 'Create and manage promotional offers displayed on the homepage.') + `
+      <div class="panel"><h2>Add new offer</h2>
+        <form id="ofAddForm" class="adm-inline-form">
+          <label class="field">Title *<input name="title" required maxlength="120" placeholder="Student Laptop Discount"></label>
+          <label class="field">Coupon / Promo Code<input name="code" maxlength="32" placeholder="YIDA5"></label>
+          <label class="field">Badge text<input name="badge" maxlength="40" placeholder="HOT OFFER"></label>
+          <label class="field">Discount %<input name="discountPercent" type="number" min="0" max="95" value="0"></label>
+          <label class="field">Minimum order (₹)<input name="minOrder" type="number" min="0" value="0"></label>
+          <label class="field">Valid until<input name="validUntil" maxlength="40" placeholder="31 Dec 2026"></label>
+          <label class="field full">Description<textarea name="desc" rows="2" maxlength="300" placeholder="Short explanation shown on the offer card"></textarea></label>
+          <label class="field" style="flex-direction:row;align-items:center;gap:8px"><input name="active" type="checkbox" checked> Active on storefront</label>
+          <div><button type="submit" class="btn btn-primary">${icon('plus')} Save offer</button></div>
+        </form>
+      </div>
+      <div class="panel"><h2>Saved offers (${list.length})</h2>
+        <div class="adm-grid-cards">${list.map((o) => `<div class="adm-item-card">
+          <div class="adm-card-head"><h3>${esc(o.title)}</h3><span class="sr-badge ${o.active === false ? 'sr-st-closed' : 'sr-st-resolved'}">${o.active === false ? 'Hidden' : 'Active'}</span></div>
+          <p>${esc(o.desc || '')}</p>
+          <small style="color:#667085">${o.code ? `Code: <b>${esc(o.code)}</b> · ` : ''}${Number(o.discountPercent) > 0 ? `${Number(o.discountPercent)}% off` : 'Special'}${Number(o.minOrder) > 0 ? ` · Min ${fmt(o.minOrder)}` : ''}${o.validUntil ? ` · Till ${esc(o.validUntil)}` : ''}</small>
+          <div class="adm-card-acts">
+            <button type="button" class="btn btn-sm" data-oftog="${esc(o.id)}">${o.active === false ? 'Activate' : 'Hide'}</button>
+            <button type="button" class="btn btn-sm btn-danger" data-ofdel="${esc(o.id)}">Delete</button>
+          </div>
+        </div>`).join('') || '<p class="hint">No offer cards created yet.</p>'}</div>
+      </div>`;
+    $('#ofAddForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await Store.saveOffer({
+          title: f.title.value.trim(),
+          code: f.code.value.trim().toUpperCase(),
+          badge: f.badge.value.trim(),
+          discountPercent: Number(f.discountPercent.value) || 0,
+          minOrder: Number(f.minOrder.value) || 0,
+          validUntil: f.validUntil.value.trim(),
+          desc: f.desc.value.trim(),
+          active: f.active.checked,
+          sortOrder: list.length,
+        }, true);
+        D = Store.get();
+        renderOffers(m);
+        toast('Offer saved live', false, true);
+      } catch (err) { handleErr(err); }
+    });
+    $$('[data-oftog]', m).forEach((btn) => btn.addEventListener('click', async () => {
+      const o = (D.offers || []).find((x) => x.id === btn.dataset.oftog);
+      if (!o) return;
+      try {
+        await Store.saveOffer({ ...o, active: o.active === false }, false);
+        D = Store.get();
+        renderOffers(m);
+        toast('Offer status updated', false, true);
+      } catch (err) { handleErr(err); }
+    }));
+    $$('[data-ofdel]', m).forEach((btn) => btn.addEventListener('click', async () => {
+      const ok = await confirmDialog({ title: 'Delete offer?', message: 'Remove this offer card from Firestore?', okText: 'Delete', danger: true });
+      if (!ok) return;
+      try {
+        await Store.deleteOffer(btn.dataset.ofdel);
+        D = Store.get();
+        renderOffers(m);
+        toast('Offer deleted', false, true);
+      } catch (err) { handleErr(err); }
+    }));
+  }
+
+  /* ---------- Reviews CRUD ---------- */
+  function renderReviews(m) {
+    const list = D.reviews || [];
+    m.innerHTML = top('Customer reviews', 'Publish verified customer feedback shown on the homepage.') + `
+      <div class="panel"><h2>Add customer review</h2>
+        <form id="revAddForm" class="adm-inline-form">
+          <label class="field">Customer name *<input name="name" required maxlength="80" placeholder="Rohan Kulkarni"></label>
+          <label class="field">Rating (1–5)<select name="stars"><option value="5">5 Stars</option><option value="4">4 Stars</option><option value="3">3 Stars</option><option value="2">2 Stars</option><option value="1">1 Star</option></select></label>
+          <label class="field full">Review text *<textarea name="text" required rows="2" maxlength="600" placeholder="Share the customer feedback"></textarea></label>
+          <div class="full"><button type="submit" class="btn btn-primary">${icon('plus')} Publish review</button></div>
+        </form>
+      </div>
+      <div class="panel"><h2>Published reviews (${list.length})</h2>
+        <div class="adm-grid-cards">${list.map((r) => `<div class="adm-item-card">
+          <div class="adm-card-head"><h3>${esc(r.name)}</h3><span class="sr-badge sr-st-resolved">${Number(r.stars) || 5} ★</span></div>
+          <p>${esc(r.text)}</p>
+          <div class="adm-card-acts"><button type="button" class="btn btn-sm btn-danger" data-revdel="${esc(r.id)}">Delete</button></div>
+        </div>`).join('') || '<p class="hint">No customer reviews yet.</p>'}</div>
+      </div>`;
+    $('#revAddForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const f = e.target;
+      try {
+        await Store.saveReview({ name: f.name.value.trim(), stars: Number(f.stars.value) || 5, text: f.text.value.trim() }, true);
+        D = Store.get();
+        renderReviews(m);
+        toast('Review published live', false, true);
+      } catch (err) { handleErr(err); }
+    });
+    $$('[data-revdel]', m).forEach((btn) => btn.addEventListener('click', async () => {
+      const ok = await confirmDialog({ title: 'Delete review?', message: 'Delete this review permanently?', okText: 'Delete', danger: true });
+      if (!ok) return;
+      try {
+        await Store.deleteReview(btn.dataset.revdel);
+        D = Store.get();
+        renderReviews(m);
+        toast('Review deleted', false, true);
+      } catch (err) { handleErr(err); }
+    }));
+  }
+
+  /* ---------- Customers Directory ---------- */
+  async function renderCustomers(m) {
+    if (!customersLoaded || !ordersLoaded) {
+      m.innerHTML = top('Customers', 'Customer accounts and purchase history.') + '<div class="panel"><p class="hint">Loading customers…</p></div>';
+      await Promise.all([ensureCustomersLoaded(), ensureOrdersLoaded()]);
+    }
+    const q = custSearch.trim().toLowerCase();
+    const rows = customers.filter((c) => !q || `${c.name || ''} ${c.email || ''} ${c.phone || ''}`.toLowerCase().includes(q));
+    const ordersByCust = new Map();
+    orders.forEach((o) => {
+      if (!o || !o.customerId) return;
+      if (!ordersByCust.has(o.customerId)) ordersByCust.set(o.customerId, []);
+      ordersByCust.get(o.customerId).push(o);
+    });
+
+    m.innerHTML = top('Customers', `${customers.length} registered customer(s) in Firestore.`, `<button type="button" class="btn btn-sm" id="custRefreshBtn">Refresh</button>`) + `
+      <div class="filters-row"><label class="search">${icon('search')}<input id="custQ" type="search" placeholder="Search name, email, or phone" value="${esc(custSearch)}"></label></div>
+      <div class="panel">
+        ${customersError ? `<p class="hint">${esc(customersError)}</p>` : (rows.length ? `<div class="table-wrap"><table class="bulk-table"><thead><tr><th>Customer</th><th>Phone</th><th>Orders</th><th>Total Spend</th><th>Last Updated</th><th></th></tr></thead><tbody>
+          ${rows.map((c) => {
+            const co = ordersByCust.get(c.uid) || [];
+            const spend = co.filter((o) => !['Cancelled', 'Refunded'].includes(o.status)).reduce((sum, o) => sum + (Number(o.total) || 0), 0);
+            return `<tr><td><b>${esc(c.name || 'Customer')}</b><br><small>${esc(c.email || '')}</small></td><td>${esc(c.phone || '—')}</td><td>${co.length}</td><td><b>${fmt(spend)}</b></td><td>${esc(fmtDate(c.updatedAt))}</td><td><button type="button" class="btn btn-sm" data-custhist="${esc(c.uid)}">History</button></td></tr>`;
+          }).join('')}
+        </tbody></table></div>` : '<p class="hint">No matching customers found.</p>')}
+      </div>`;
+    $('#custRefreshBtn')?.addEventListener('click', async () => { await Promise.all([ensureCustomersLoaded(true), ensureOrdersLoaded(true)]); renderCustomers(m); });
+    $('#custQ')?.addEventListener('input', (e) => { custSearch = e.target.value; renderCustomers(m); });
+    $$('[data-custhist]', m).forEach((btn) => btn.addEventListener('click', () => {
+      const c = customers.find((x) => x.uid === btn.dataset.custhist);
+      const co = ordersByCust.get(btn.dataset.custhist) || [];
+      if (!c) return;
+      const ov = document.createElement('div');
+      ov.className = 'cust-hist-modal';
+      ov.innerHTML = `<div class="cust-hist-card">
+        <div class="adm-card-head"><h2 style="margin:0">${esc(c.name || 'Customer')}</h2><button type="button" class="btn btn-sm" data-chclose>Close</button></div>
+        <p class="hint" style="margin:6px 0 12px">${esc(c.email || '')} ${c.phone ? `· ${esc(c.phone)}` : ''}</p>
+        ${co.length ? `<table class="ord-items-tbl"><thead><tr><th>Order</th><th>Total</th><th>Status</th><th>Payment</th><th>Date</th></tr></thead><tbody>${co.map((o) => `<tr><td><b class="mono">${esc(o.orderId)}</b></td><td>${fmt(o.total)}</td><td>${ordBadge(o.status)}</td><td>${payBadge(o.paymentStatus)}</td><td>${esc(fmtDate(o.createdAt))}</td></tr>`).join('')}</tbody></table>` : '<p class="hint">No orders placed by this customer yet.</p>'}
+      </div>`;
+      ov.addEventListener('click', (ev) => { if (ev.target === ov || ev.target.closest('[data-chclose]')) ov.remove(); });
+      document.body.appendChild(ov);
+    }));
+  }
+
+  /* ---------- Support Requests Inbox ---------- */
+  async function renderSupport(m) {
+    if (!supportLoaded) {
+      m.innerHTML = top('Support inbox', 'Respond to customer inquiries, warranty questions, and order issues.') + '<div class="panel"><p class="hint">Loading support tickets…</p></div>';
+      await ensureSupportLoaded();
+    }
+    const rows = supportList.filter((s) => supportFilter === 'all' || s.status === supportFilter);
+    m.innerHTML = top('Support inbox', `${supportList.length} total ticket(s).`, `<button type="button" class="btn btn-sm" id="srRefreshBtn">Refresh</button>`) + `
+      <div class="filters-row">
+        <select class="select" id="srStatusFilter" aria-label="Filter ticket status">
+          ${['all', 'Open', 'In Progress', 'Resolved', 'Closed'].map((st) => `<option value="${st}" ${supportFilter === st ? 'selected' : ''}>${st === 'all' ? 'All statuses' : st}</option>`).join('')}
+        </select>
+      </div>
+      <div class="panel">
+        ${supportError ? `<p class="hint">${esc(supportError)}</p>` : (rows.length ? `<div class="adm-grid-cards">${rows.map((s) => `<div class="adm-item-card" data-srid="${esc(s.id)}">
+          <div class="adm-card-head"><h3>${esc(s.subject)}</h3><span class="sr-badge sr-st-${esc(slugCls(s.status || 'Open'))}">${esc(s.status || 'Open')}</span></div>
+          <small style="color:#667085">${esc(s.name)} · ${esc(s.email || '')}${s.phone ? ` · ${esc(s.phone)}` : ''}${s.orderId ? ` · Order: <b>${esc(s.orderId)}</b>` : ''}</small>
+          <p>${esc(s.message)}</p>
+          <label class="field">Status<select data-srstat>${['Open', 'In Progress', 'Resolved', 'Closed'].map((opt) => `<option value="${opt}" ${s.status === opt ? 'selected' : ''}>${opt}</option>`).join('')}</select></label>
+          <label class="field">Admin reply (visible to customer)<textarea rows="2" maxlength="1200" data-srreply placeholder="Write your response…">${esc(s.adminReply || '')}</textarea></label>
+          <div class="adm-card-acts"><button type="button" class="btn btn-sm btn-primary" data-srsave="${esc(s.id)}">Save update</button></div>
+        </div>`).join('')}</div>` : '<p class="hint">No support tickets match this filter.</p>')}
+      </div>`;
+    $('#srRefreshBtn')?.addEventListener('click', async () => { await ensureSupportLoaded(true); renderSupport(m); });
+    $('#srStatusFilter')?.addEventListener('change', (e) => { supportFilter = e.target.value; renderSupport(m); });
+    $$('[data-srsave]', m).forEach((btn) => btn.addEventListener('click', async () => {
+      const card = btn.closest('[data-srid]');
+      const id = btn.dataset.srsave;
+      const status = $('[data-srstat]', card).value;
+      const adminReply = $('[data-srreply]', card).value.trim();
+      btn.disabled = true;
+      try {
+        await Store.adminUpdateSupportRequest({ id, status, adminReply });
+        const target = supportList.find((x) => x.id === id);
+        if (target) { target.status = status; target.adminReply = adminReply; }
+        toast('Support ticket updated', false, true);
+        renderSupport(m);
+      } catch (err) {
+        handleErr(err);
+        btn.disabled = false;
+      }
+    }));
+  }
+
   /* ---------- Backup & Security (Non-Destructive JSON Export/Merge) ---------- */
   function renderBackup(m) {
     const u = Store.currentUser();
-    m.innerHTML = top('Backup & security', 'Export full snapshots or merge products non-destructively from a JSON backup.') + `
+    m.innerHTML = top('Backup & security', 'Export full snapshots and merge products non-destructively.') + `
       <div class="panel"><h2>Admin authentication</h2>
-        <p class="hint">Signed in via <b>Firebase Google Sign-In</b> (${esc(u ? u.email : 'Authorized admin')}). All catalog writes, bulk imports, and Firebase Storage uploads are strictly authorized by Firestore &amp; Storage security rules.</p></div>
+        <p class="hint">Signed in via <b>Firebase Google Sign-In</b> (${esc(u ? u.email : 'Authorized admin')}). Customer Email/Password accounts can never access Admin operations. All catalog writes, order updates, and payment verifications are strictly enforced by Firestore &amp; Storage security rules.</p></div>
       <div class="panel"><h2>Catalog backup</h2>
         <p class="hint">Download all products, categories, services, and shop info as a JSON snapshot. Importing a JSON backup merges products safely without deleting any existing catalog items.</p>
         <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">

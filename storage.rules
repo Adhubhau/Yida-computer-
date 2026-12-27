@@ -70,5 +70,22 @@ service firebase.storage {
         isValidProductSegment(productId) &&
         isValidImageFileName(fileName);
     }
+
+    // Private customer payment screenshots (NEVER publicly readable or listable).
+    // Accessible only to the owning customer uid and authorized Google Admins.
+    match /paymentProofs/{orderId}/{ownerUid}/{fileName} {
+      allow get: if isValidProductSegment(orderId) &&
+        isValidImageFileName(fileName) &&
+        (isAuthorizedAdmin() || (request.auth != null && request.auth.uid == ownerUid));
+      allow list: if isAuthorizedAdmin();
+      allow create: if request.auth != null &&
+        request.auth.uid == ownerUid &&
+        isValidProductSegment(orderId) &&
+        isValidImageFileName(fileName) &&
+        isValidImageUpload(fileName);
+      allow update, delete: if isAuthorizedAdmin() &&
+        isValidProductSegment(orderId) &&
+        isValidImageFileName(fileName);
+    }
   }
 }

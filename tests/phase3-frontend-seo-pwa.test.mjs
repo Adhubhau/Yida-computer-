@@ -174,13 +174,15 @@ test('SEO metadata, canonical URL, OG/Twitter tags, ComputerStore JSON-LD with G
   // Service worker must never cache /admin or /api, and SHELL_ASSETS query versions must match index.html (W-1)
   assert.ok(swJs.includes("pathname.startsWith('/admin')"));
   assert.ok(swJs.includes("pathname.startsWith('/api/')"));
-  assert.ok(swJs.includes("const CACHE_NAME = 'yida-store-v2';"), 'sw.js CACHE_NAME must be bumped to yida-store-v2');
+  assert.ok(swJs.includes("const CACHE_NAME = 'yida-store-v4';"), 'sw.js CACHE_NAME must be bumped to yida-store-v4');
   for (const asset of [
-    'css/store.css?v=14',
-    'data/seed.js?v=14',
-    'js/firebase-client.js?v=14',
-    'js/store.js?v=14',
-    'js/app.js?v=14',
+    'css/store.css?v=16',
+    'data/seed.js?v=16',
+    'js/ecommerce-engine.js?v=16',
+    'js/ai-assistant-engine.js?v=16',
+    'js/firebase-client.js?v=16',
+    'js/store.js?v=16',
+    'js/app.js?v=16',
   ]) {
     assert.ok(swJs.includes(`/${asset}`), `sw.js SHELL_ASSETS must include /${asset}`);
     assert.ok(indexHtml.includes(asset), `index.html must reference ${asset}`);

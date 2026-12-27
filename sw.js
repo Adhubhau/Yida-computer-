@@ -1,17 +1,19 @@
 // YIDA Computers Service Worker — safe offline storefront shell cache.
 // Never caches admin.html, Firebase APIs, or auth endpoints.
-const CACHE_NAME = 'yida-store-v2';
+const CACHE_NAME = 'yida-store-v4';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/favicon.svg',
   '/manifest.webmanifest',
-  '/css/store.css?v=14',
-  '/data/seed.js?v=14',
+  '/css/store.css?v=16',
+  '/data/seed.js?v=16',
   '/js/redirect.js',
-  '/js/firebase-client.js?v=14',
-  '/js/store.js?v=14',
-  '/js/app.js?v=14',
+  '/js/ecommerce-engine.js?v=16',
+  '/js/ai-assistant-engine.js?v=16',
+  '/js/firebase-client.js?v=16',
+  '/js/store.js?v=16',
+  '/js/app.js?v=16',
   '/img/icon-192.png',
   '/img/icon-512.png',
 ];
@@ -37,7 +39,12 @@ self.addEventListener('fetch', (event) => {
   if (req.method !== 'GET') return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin) return;
-  if (url.pathname.startsWith('/admin') || url.pathname.startsWith('/api/')) return;
+  if (
+    url.pathname.startsWith('/admin') ||
+    url.pathname.startsWith('/account') ||
+    url.pathname.startsWith('/checkout') ||
+    url.pathname.startsWith('/api/')
+  ) return;
 
   // Network-first for HTML/JS/CSS so live updates appear immediately, falling back to cache offline
   event.respondWith(

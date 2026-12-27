@@ -237,6 +237,122 @@
     async loadImportLogs(limitCount = 25) {
       return requireFb().loadImportLogs(limitCount);
     },
+
+    /* ---------- Payment Settings (QR, UPI, Delivery Charges) ---------- */
+    async loadPaymentSettings() {
+      return requireFb().loadPaymentSettings();
+    },
+    async savePaymentSettings(settings) {
+      return requireFb().savePaymentSettings(settings);
+    },
+
+    /* ---------- Customer Auth, Profile & Persistent Cart ---------- */
+    async registerCustomer(payload) { return requireFb().registerCustomer(payload); },
+    async loginCustomerEmail(payload) { return requireFb().loginCustomerEmail(payload); },
+    async loginCustomerGoogle() { return requireFb().loginCustomerGoogle(); },
+    async resetCustomerPassword(email) { return requireFb().resetCustomerPassword(email); },
+    async loadCustomerProfile() { return requireFb().loadCustomerProfile(); },
+    async saveCustomerProfile(patch) { return requireFb().saveCustomerProfile(patch); },
+    async loadCustomerCart() { return requireFb().loadCustomerCart(); },
+    async saveCustomerCart(items) { return requireFb().saveCustomerCart(items); },
+
+    /* ---------- Orders, Private Payments & Tracking ---------- */
+    async placeOrder(payload) {
+      const order = await requireFb().placeOrder(payload);
+      await refresh('order');
+      announce();
+      return order;
+    },
+    async loadCustomerOrders() { return requireFb().loadCustomerOrders(); },
+    async loadOrderBundle(orderId) { return requireFb().loadOrderBundle(orderId); },
+    async resubmitPaymentProof(orderId, payload) { return requireFb().resubmitPaymentProof(orderId, payload); },
+    async requestOrderCancel(orderId, reason) { return requireFb().requestOrderCancel(orderId, reason); },
+    async requestOrderReturn(orderId, reason) { return requireFb().requestOrderReturn(orderId, reason); },
+
+    /* ---------- Admin Orders & Verification ---------- */
+    async loadAllOrders() { return requireFb().loadAllOrders(); },
+    async adminUpdateOrder(payload) {
+      const res = await requireFb().adminUpdateOrder(payload);
+      if (payload.restoreStock) { await refresh('order'); announce(); }
+      return res;
+    },
+    async adminVerifyPayment(payload) { return requireFb().adminVerifyPayment(payload); },
+    async loadAdminSettings() { return requireFb().loadAdminSettings(); },
+    async saveAdminSettings(settings) { return requireFb().saveAdminSettings(settings); },
+
+    /* ---------- Reviews, Banners & Offers CRUD ---------- */
+    async saveReview(rev, isNew = false) {
+      const res = await requireFb().saveReview(rev, isNew);
+      data.reviews = Array.isArray(data.reviews) ? data.reviews : [];
+      const idx = data.reviews.findIndex((r) => r.id === res.review.id);
+      if (idx >= 0) data.reviews[idx] = res.review;
+      else data.reviews.unshift(res.review);
+      data.version = res.version;
+      version = res.version;
+      announce();
+      emit('save');
+      return res.review;
+    },
+    async deleteReview(id) {
+      const res = await requireFb().deleteReview(id);
+      data.reviews = (data.reviews || []).filter((r) => r.id !== id);
+      data.version = res.version;
+      version = res.version;
+      announce();
+      emit('save');
+      return res;
+    },
+    async saveBanner(bn, isNew = false) {
+      const res = await requireFb().saveBanner(bn, isNew);
+      data.banners = Array.isArray(data.banners) ? data.banners : [];
+      const idx = data.banners.findIndex((b) => b.id === res.banner.id);
+      if (idx >= 0) data.banners[idx] = res.banner;
+      else data.banners.push(res.banner);
+      data.banners.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      data.version = res.version;
+      version = res.version;
+      announce();
+      emit('save');
+      return res.banner;
+    },
+    async deleteBanner(id) {
+      const res = await requireFb().deleteBanner(id);
+      data.banners = (data.banners || []).filter((b) => b.id !== id);
+      data.version = res.version;
+      version = res.version;
+      announce();
+      emit('save');
+      return res;
+    },
+    async saveOffer(of, isNew = false) {
+      const res = await requireFb().saveOffer(of, isNew);
+      data.offers = Array.isArray(data.offers) ? data.offers : [];
+      const idx = data.offers.findIndex((o) => o.id === res.offer.id);
+      if (idx >= 0) data.offers[idx] = res.offer;
+      else data.offers.push(res.offer);
+      data.offers.sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+      data.version = res.version;
+      version = res.version;
+      announce();
+      emit('save');
+      return res.offer;
+    },
+    async deleteOffer(id) {
+      const res = await requireFb().deleteOffer(id);
+      data.offers = (data.offers || []).filter((o) => o.id !== id);
+      data.version = res.version;
+      version = res.version;
+      announce();
+      emit('save');
+      return res;
+    },
+
+    /* ---------- Customer Support Requests & Admin Customer Directory ---------- */
+    async createSupportRequest(payload) { return requireFb().createSupportRequest(payload); },
+    async loadCustomerSupportRequests() { return requireFb().loadCustomerSupportRequests(); },
+    async loadAllSupportRequests() { return requireFb().loadAllSupportRequests(); },
+    async adminUpdateSupportRequest(payload) { return requireFb().adminUpdateSupportRequest(payload); },
+    async loadAllCustomers() { return requireFb().loadAllCustomers(); },
   };
 
   window.Store = Store;

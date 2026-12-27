@@ -25,6 +25,12 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    // Customers may authenticate via Google OR Email/Password
+    function isSignedInCustomer() {
+      return isSignedIn() && request.auth.uid is string && request.auth.uid.size() >= 1;
+    }
+
+    // Admin actions strictly require verified Google Sign-In ONLY
     function isVerifiedUser() {
       return isSignedIn() &&
         request.auth.token.email_verified == true &&
@@ -63,6 +69,10 @@ service cloud.firestore {
       return !(key in data) || data[key] == null || (data[key] is number && data[key] >= minVal && data[key] <= maxVal);
     }
 
+    function isOptionalBool(data, key) {
+      return !(key in data) || data[key] is bool;
+    }
+
     function isOptionalBoundedString(data, key, maxLen, pattern) {
       return !(key in data) || data[key] == null || (
         data[key] is string &&
@@ -94,6 +104,16 @@ service cloud.firestore {
           u.matches('^img/[a-zA-Z0-9._/\\-]+\\.(webp|png|jpg|jpeg)$') ||
           u == 'favicon.svg'
         );
+    }
+
+    function isSafeRemoteHttpsUrlOrEmpty(u) {
+      return u is string &&
+        u.size() <= 500 &&
+        (u == '' || (
+          u.matches('^https://[^\\s<>"\'`]+$') &&
+          !u.matches('.*\\.\\..*') &&
+          !u.matches('(?i).*\\.(svg|svgz|html?|xhtml|js|mjs|php|exe|sh)(\\?.*|#.*)?$')
+        ));
     }
 
     function isSafeImageList(arr) {
@@ -171,6 +191,18 @@ service cloud.firestore {
         (arr.size() <= 19 || isBoundedString(arr[19], 1, 240));
     }
 
+    function isValidOrderStatus(st) {
+      return st in [
+        'Pending', 'Payment Verification', 'Confirmed', 'Processing', 'Packed',
+        'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled',
+        'Return Requested', 'Returned', 'Refund Pending', 'Refunded'
+      ];
+    }
+
+    function isValidPaymentStatus(ps) {
+      return ps in ['Pending', 'Submitted', 'Verified', 'Rejected', 'Refunded'];
+    }
+
     // ---------- Entity Validation Blueprints (synchronized with firebase-blueprint.json) ----------
     function isValidStoreConfig(data) {
       return data.keys().hasAll([
@@ -229,8 +261,8 @@ service cloud.firestore {
         ]) &&
         data.keys().hasOnly([
           'id', 'sku', 'name', 'brand', 'category', 'mrp', 'price', 'stock',
-          'tags', 'highlights', 'specs', 'desc', 'ram', 'ssd', 'images',
-          'rev', 'importBatchId', 'createdAt', 'updatedAt'
+          'lowStockAt', 'active', 'tags', 'highlights', 'specs', 'desc',
+          'ram', 'ssd', 'images', 'rev', 'importBatchId', 'createdAt', 'updatedAt'
         ]) &&
         isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
         data.id == productId &&
@@ -241,6 +273,8 @@ service cloud.firestore {
         data.mrp is number && data.mrp >= 0 && data.mrp <= 10000000 &&
         data.price is number && data.price >= 0 && data.price <= 10000000 &&
         data.stock is number && data.stock >= 0 && data.stock <= 100000 &&
+        isOptionalNumber(data, 'lowStockAt', 0, 1000) &&
+        isOptionalBool(data, 'active') &&
         isSafeTagList(data.tags) &&
         isSafeHighlightList(data.highlights) &&
         data.specs is map && data.specs.size() <= 40 &&
@@ -275,6 +309,208 @@ service cloud.firestore {
         isBoundedString(data.name, 1, 80) &&
         isBoundedString(data.text, 1, 600) &&
         data.stars is number && data.stars >= 1 && data.stars <= 5 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidCustomer(data, userId) {
+      return data.keys().hasAll(['uid', 'name', 'email', 'phone', 'addresses', 'wishlist', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'name', 'email', 'phone', 'provider', 'addresses', 'wishlist', 'createdAt', 'updatedAt']) &&
+        isBoundedString(data.uid, 1, 128) && data.uid == userId &&
+        isBoundedString(data.name, 1, 100) &&
+        isBoundedString(data.email, 3, 200) &&
+        isBoundedString(data.phone, 0, 20) &&
+        isOptionalBoundedString(data, 'provider', 40, '^[a-zA-Z0-9._\\-]*$') &&
+        data.addresses is list && data.addresses.size() <= 5 &&
+        (data.addresses.size() == 0 || data.addresses[0] is map) &&
+        data.wishlist is list && data.wishlist.size() <= 100 &&
+        (data.wishlist.size() == 0 || isBoundedString(data.wishlist[0], 1, 64)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidCart(data, userId) {
+      return data.keys().hasAll(['uid', 'items', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'items', 'updatedAt']) &&
+        isBoundedString(data.uid, 1, 128) && data.uid == userId &&
+        data.items is list && data.items.size() <= 50 &&
+        (data.items.size() == 0 || (
+          data.items[0] is map &&
+          data.items[0].id is string &&
+          data.items[0].qty is number &&
+          data.items[0].qty >= 1 && data.items[0].qty <= 100
+        )) &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidOrder(data, orderId) {
+      return data.keys().hasAll([
+          'orderId', 'customerId', 'customerName', 'customerEmail', 'customerPhone',
+          'deliveryMethod', 'items', 'mrpTotal', 'subtotal', 'discount',
+          'deliveryCharge', 'total', 'status', 'paymentStatus', 'createdAt', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'orderId', 'customerId', 'customerName', 'customerEmail', 'customerPhone',
+          'deliveryMethod', 'shippingAddress', 'items', 'mrpTotal', 'subtotal', 'discount',
+          'deliveryCharge', 'total', 'status', 'paymentStatus',
+          'cancelReason', 'returnReason', 'adminNote',
+          'courierName', 'trackingNumber', 'trackingUrl', 'estimatedDelivery',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.orderId, 6, 40) && data.orderId == orderId &&
+        isBoundedString(data.customerId, 1, 128) &&
+        isBoundedString(data.customerName, 1, 100) &&
+        isBoundedString(data.customerEmail, 3, 200) &&
+        isBoundedString(data.customerPhone, 10, 20) &&
+        data.deliveryMethod in ['Home delivery', 'Store pickup'] &&
+        (!('shippingAddress' in data) || data.shippingAddress == null || data.shippingAddress is map) &&
+        data.items is list && data.items.size() >= 1 && data.items.size() <= 50 &&
+        data.items[0] is map &&
+        data.mrpTotal is number && data.mrpTotal >= 0 && data.mrpTotal <= 100000000 &&
+        data.subtotal is number && data.subtotal >= 0 && data.subtotal <= 100000000 &&
+        data.discount is number && data.discount >= 0 && data.discount <= 100000000 &&
+        data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 50000 &&
+        data.total is number && data.total >= 0 && data.total <= 100000000 &&
+        data.total == data.subtotal + data.deliveryCharge &&
+        isValidOrderStatus(data.status) &&
+        isValidPaymentStatus(data.paymentStatus) &&
+        isOptionalBoundedString(data, 'cancelReason', 400, '^.*$') &&
+        isOptionalBoundedString(data, 'returnReason', 400, '^.*$') &&
+        isOptionalBoundedString(data, 'adminNote', 800, '^.*$') &&
+        isOptionalBoundedString(data, 'courierName', 100, '^.*$') &&
+        isOptionalBoundedString(data, 'trackingNumber', 100, '^.*$') &&
+        (!('trackingUrl' in data) || data.trackingUrl == null || isSafeRemoteHttpsUrlOrEmpty(data.trackingUrl)) &&
+        isOptionalBoundedString(data, 'estimatedDelivery', 80, '^.*$') &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPayment(data, orderId) {
+      return data.keys().hasAll(['orderId', 'customerId', 'method', 'amount', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'orderId', 'customerId', 'method', 'amount', 'upiId', 'utr',
+          'screenshotUrl', 'screenshotPath', 'screenshotFileName', 'screenshotStatus',
+          'status', 'adminNote', 'verifiedBy', 'verifiedAt', 'submittedAt',
+          'createdAt', 'updatedAt'
+        ]) &&
+        isBoundedString(data.orderId, 6, 40) && data.orderId == orderId &&
+        isBoundedString(data.customerId, 1, 128) &&
+        data.method == 'UPI QR' &&
+        data.amount is number && data.amount >= 0 && data.amount <= 100000000 &&
+        isOptionalBoundedString(data, 'upiId', 100, '^.*$') &&
+        isOptionalBoundedString(data, 'utr', 40, '^[A-Za-z0-9\\-_]*$') &&
+        (!('screenshotUrl' in data) || data.screenshotUrl == null || isSafeRemoteHttpsUrlOrEmpty(data.screenshotUrl)) &&
+        isOptionalBoundedString(data, 'screenshotPath', 240, '^.*$') &&
+        isOptionalBoundedString(data, 'screenshotFileName', 160, '^.*$') &&
+        (!('screenshotStatus' in data) || data.screenshotStatus in ['none', 'uploaded', 'external_url', 'storage_pending_setup']) &&
+        isValidPaymentStatus(data.status) &&
+        isOptionalBoundedString(data, 'adminNote', 500, '^.*$') &&
+        isOptionalBoundedString(data, 'verifiedBy', 200, '^.*$') &&
+        (!('verifiedAt' in data) || data.verifiedAt == null || data.verifiedAt is timestamp) &&
+        (!('submittedAt' in data) || data.submittedAt == null || data.submittedAt is timestamp) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidPaymentSettings(data) {
+      return data.keys().hasAll([
+          'enabled', 'upiId', 'payeeName', 'qrImageUrl', 'instructions',
+          'deliveryCharge', 'freeDeliveryAbove', 'pickupInstructions', 'version', 'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'enabled', 'upiId', 'payeeName', 'qrImageUrl', 'instructions',
+          'deliveryCharge', 'freeDeliveryAbove', 'pickupInstructions', 'version', 'updatedAt'
+        ]) &&
+        data.enabled is bool &&
+        isBoundedString(data.upiId, 0, 100) &&
+        isBoundedString(data.payeeName, 0, 100) &&
+        isSafeRemoteHttpsUrlOrEmpty(data.qrImageUrl) &&
+        isBoundedString(data.instructions, 0, 600) &&
+        data.deliveryCharge is number && data.deliveryCharge >= 0 && data.deliveryCharge <= 50000 &&
+        data.freeDeliveryAbove is number && data.freeDeliveryAbove >= 0 && data.freeDeliveryAbove <= 10000000 &&
+        isBoundedString(data.pickupInstructions, 0, 600) &&
+        data.version is number && data.version >= 0 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidOrderTracking(data, orderId) {
+      return data.keys().hasAll(['orderId', 'customerId', 'deliveryMethod', 'currentStatus', 'paymentStatus', 'events', 'updatedAt']) &&
+        data.keys().hasOnly([
+          'orderId', 'customerId', 'deliveryMethod', 'currentStatus', 'paymentStatus',
+          'courierName', 'trackingNumber', 'trackingUrl', 'estimatedDelivery', 'events', 'updatedAt'
+        ]) &&
+        isBoundedString(data.orderId, 6, 40) && data.orderId == orderId &&
+        isBoundedString(data.customerId, 1, 128) &&
+        data.deliveryMethod in ['Home delivery', 'Store pickup'] &&
+        isValidOrderStatus(data.currentStatus) &&
+        isValidPaymentStatus(data.paymentStatus) &&
+        isOptionalBoundedString(data, 'courierName', 100, '^.*$') &&
+        isOptionalBoundedString(data, 'trackingNumber', 100, '^.*$') &&
+        (!('trackingUrl' in data) || data.trackingUrl == null || isSafeRemoteHttpsUrlOrEmpty(data.trackingUrl)) &&
+        isOptionalBoundedString(data, 'estimatedDelivery', 80, '^.*$') &&
+        data.events is list && data.events.size() >= 1 && data.events.size() <= 40 &&
+        data.events[0] is map &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidAdminSettings(data) {
+      return data.keys().hasAll(['lowStockDefault', 'orderPrefix', 'updatedAt']) &&
+        data.keys().hasOnly(['lowStockDefault', 'orderPrefix', 'storageProviderNote', 'updatedAt']) &&
+        data.lowStockDefault is number && data.lowStockDefault >= 0 && data.lowStockDefault <= 1000 &&
+        isBoundedString(data.orderPrefix, 1, 8) &&
+        isOptionalBoundedString(data, 'storageProviderNote', 400, '^.*$') &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidBanner(data, bannerId) {
+      return data.keys().hasAll(['id', 'title', 'subtitle', 'ctaLabel', 'ctaHref', 'active', 'sortOrder', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'kicker', 'title', 'subtitle', 'ctaLabel', 'ctaHref', 'imageUrl', 'bgColor', 'active', 'sortOrder', 'updatedAt']) &&
+        isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == bannerId &&
+        isOptionalBoundedString(data, 'kicker', 80, '^.*$') &&
+        isBoundedString(data.title, 1, 140) &&
+        isBoundedString(data.subtitle, 0, 300) &&
+        isBoundedString(data.ctaLabel, 0, 50) &&
+        isBoundedString(data.ctaHref, 0, 240) &&
+        (data.ctaHref == '' || data.ctaHref.matches('^(#[a-zA-Z0-9_\\-/?=&]*|/[a-zA-Z0-9._\\-/?=&]*|https://[^\\s<>"\'`]+)$')) &&
+        (!('imageUrl' in data) || data.imageUrl == null || data.imageUrl == '' || isSafeImageUrl(data.imageUrl)) &&
+        isOptionalBoundedString(data, 'bgColor', 20, '^#[0-9a-fA-F]{3,8}$') &&
+        data.active is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidOffer(data, offerId) {
+      return data.keys().hasAll(['id', 'title', 'desc', 'active', 'sortOrder', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'title', 'code', 'badge', 'desc', 'discountPercent', 'minOrder', 'validUntil', 'active', 'sortOrder', 'updatedAt']) &&
+        isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == offerId &&
+        isBoundedString(data.title, 1, 120) &&
+        isOptionalBoundedString(data, 'code', 32, '^[A-Za-z0-9_\\-]*$') &&
+        isOptionalBoundedString(data, 'badge', 40, '^.*$') &&
+        isBoundedString(data.desc, 0, 300) &&
+        isOptionalNumber(data, 'discountPercent', 0, 95) &&
+        isOptionalNumber(data, 'minOrder', 0, 10000000) &&
+        isOptionalBoundedString(data, 'validUntil', 40, '^.*$') &&
+        data.active is bool &&
+        data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000 &&
+        data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
+    function isValidSupportRequest(data, requestId) {
+      return data.keys().hasAll(['id', 'customerId', 'name', 'email', 'subject', 'message', 'status', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['id', 'customerId', 'name', 'email', 'phone', 'orderId', 'subject', 'message', 'status', 'adminReply', 'createdAt', 'updatedAt']) &&
+        isBoundedString(data.id, 1, 64) && data.id.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.id == requestId &&
+        isBoundedString(data.customerId, 1, 128) &&
+        isBoundedString(data.name, 1, 100) &&
+        isBoundedString(data.email, 3, 200) &&
+        isOptionalBoundedString(data, 'phone', 20, '^.*$') &&
+        isOptionalBoundedString(data, 'orderId', 40, '^[a-zA-Z0-9_\\-]*$') &&
+        isBoundedString(data.subject, 2, 140) &&
+        isBoundedString(data.message, 5, 1200) &&
+        data.status in ['Open', 'In Progress', 'Resolved', 'Closed'] &&
+        isOptionalBoundedString(data, 'adminReply', 1200, '^.*$') &&
         data.createdAt is timestamp &&
         data.updatedAt is timestamp && data.updatedAt == request.time;
     }
@@ -338,6 +574,25 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- /payment_settings/{settingId} (Public QR Info, Admin-Only Write) ----------
+    match /payment_settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'public';
+      allow list: if false;
+      allow create: if isVerifiedUser() &&
+        isValidId(settingId) && settingId == 'public' &&
+        isValidPaymentSettings(incoming()) &&
+        isAdmin();
+      allow update: if isVerifiedUser() &&
+        isValidId(settingId) && settingId == 'public' &&
+        isValidPaymentSettings(incoming()) &&
+        incoming().diff(existing()).affectedKeys().hasOnly([
+          'enabled', 'upiId', 'payeeName', 'qrImageUrl', 'instructions',
+          'deliveryCharge', 'freeDeliveryAbove', 'pickupInstructions', 'version', 'updatedAt'
+        ]) &&
+        isAdmin();
+      allow delete: if false;
+    }
+
     // ---------- /categories/{categoryId} ----------
     match /categories/{categoryId} {
       allow get: if isValidId(categoryId);
@@ -365,23 +620,35 @@ service cloud.firestore {
         incoming().createdAt == request.time &&
         isAdmin() &&
         existsAfter(/databases/$(database)/documents/categories/$(incoming().category));
-      allow update: if isVerifiedUser() &&
-        isValidId(productId) &&
+      allow update: if isValidId(productId) &&
         isValidProduct(incoming(), productId) &&
         incoming().id == existing().id &&
         incoming().createdAt == existing().createdAt &&
         (
-          // Action: Atomic transactional stock update
-          incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'rev', 'updatedAt']) ||
-          // Action: Individual manual edit or bulk non-destructive upsert
-          incoming().diff(existing()).affectedKeys().hasOnly([
-            'sku', 'name', 'brand', 'category', 'mrp', 'price', 'stock',
-            'tags', 'highlights', 'specs', 'desc', 'ram', 'ssd', 'images',
-            'rev', 'importBatchId', 'updatedAt'
-          ])
-        ) &&
-        isAdmin() &&
-        existsAfter(/databases/$(database)/documents/categories/$(incoming().category));
+          (
+            isVerifiedUser() &&
+            isAdmin() &&
+            (
+              incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'rev', 'updatedAt']) ||
+              incoming().diff(existing()).affectedKeys().hasOnly([
+                'sku', 'name', 'brand', 'category', 'mrp', 'price', 'stock',
+                'lowStockAt', 'active', 'tags', 'highlights', 'specs', 'desc',
+                'ram', 'ssd', 'images', 'rev', 'importBatchId', 'updatedAt'
+              ])
+            ) &&
+            existsAfter(/databases/$(database)/documents/categories/$(incoming().category))
+          ) ||
+          (
+            // Safe atomic checkout stock reservation by signed-in customer (strictly decrement-only, no price/field edits)
+            isSignedInCustomer() &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['stock', 'rev', 'updatedAt']) &&
+            incoming().stock is int &&
+            incoming().stock >= 0 &&
+            incoming().stock < existing().stock &&
+            incoming().stock >= existing().stock - 20 &&
+            incoming().rev == existing().rev + 1
+          )
+        );
       allow delete: if isVerifiedUser() && isValidId(productId) && isAdmin();
     }
 
@@ -419,6 +686,270 @@ service cloud.firestore {
         incoming().diff(existing()).affectedKeys().hasOnly(['name', 'text', 'stars', 'updatedAt']) &&
         isAdmin();
       allow delete: if isVerifiedUser() && isValidId(reviewId) && isAdmin();
+    }
+
+    // ---------- /customers/{userId} (Owner & Admin PII-Isolated Profiles) ----------
+    match /customers/{userId} {
+      // Check owner UID before isAdmin() so regular customers never trigger extra /admins/{uid} lookups.
+      allow get: if isValidId(userId) && (
+        (isSignedInCustomer() && request.auth.uid == userId) ||
+        isAdmin()
+      );
+      allow list: if isAdmin() && request.query.limit != null && request.query.limit <= 200;
+      allow create: if isSignedInCustomer() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidCustomer(incoming(), userId) &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(userId) &&
+        ((isSignedInCustomer() && request.auth.uid == userId) || isAdmin()) &&
+        isValidCustomer(incoming(), userId) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['name', 'phone', 'addresses', 'wishlist', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    // ---------- /carts/{userId} (Owner-Only Persistent Shopping Cart) ----------
+    match /carts/{userId} {
+      allow get: if isValidId(userId) && isSignedInCustomer() && request.auth.uid == userId;
+      allow list: if false;
+      allow create, update: if isSignedInCustomer() &&
+        isValidId(userId) &&
+        request.auth.uid == userId &&
+        isValidCart(incoming(), userId);
+      allow delete: if isValidId(userId) && isSignedInCustomer() && request.auth.uid == userId;
+    }
+
+    // ---------- /orders/{orderId} (Customer-Isolated Orders, Admin Management) ----------
+    match /orders/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() ||
+        (isSignedInCustomer() && existing().customerId == request.auth.uid)
+      );
+      allow list: if (
+        isAdmin() && request.query.limit != null && request.query.limit <= 200
+      ) || (
+        isSignedInCustomer() &&
+        existing().customerId == request.auth.uid &&
+        request.query.limit != null && request.query.limit <= 100
+      );
+      allow create: if isSignedInCustomer() &&
+        isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().status in ['Pending', 'Payment Verification'] &&
+        incoming().paymentStatus in ['Pending', 'Submitted'] &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(orderId) &&
+        isValidOrder(incoming(), orderId) &&
+        incoming().orderId == existing().orderId &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().items == existing().items &&
+        incoming().mrpTotal == existing().mrpTotal &&
+        incoming().subtotal == existing().subtotal &&
+        incoming().discount == existing().discount &&
+        incoming().deliveryCharge == existing().deliveryCharge &&
+        incoming().total == existing().total &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'paymentStatus', 'cancelReason', 'returnReason', 'adminNote',
+              'courierName', 'trackingNumber', 'trackingUrl', 'estimatedDelivery', 'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedInCustomer() &&
+            existing().customerId == request.auth.uid &&
+            existing().status in ['Pending', 'Payment Verification'] &&
+            incoming().status == 'Cancelled' &&
+            incoming().paymentStatus == existing().paymentStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'cancelReason', 'updatedAt'])
+          ) ||
+          (
+            isSignedInCustomer() &&
+            existing().customerId == request.auth.uid &&
+            existing().status == 'Delivered' &&
+            incoming().status == 'Return Requested' &&
+            incoming().paymentStatus == existing().paymentStatus &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'returnReason', 'updatedAt'])
+          ) ||
+          (
+            isSignedInCustomer() &&
+            existing().customerId == request.auth.uid &&
+            existing().paymentStatus in ['Pending', 'Rejected'] &&
+            incoming().paymentStatus == 'Submitted' &&
+            incoming().status == 'Payment Verification' &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'paymentStatus', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------- /payments/{orderId} (Private Manual Payment Verification Records) ----------
+    match /payments/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() ||
+        (isSignedInCustomer() && existing().customerId == request.auth.uid)
+      );
+      allow list: if (
+        isAdmin() && request.query.limit != null && request.query.limit <= 200
+      ) || (
+        isSignedInCustomer() &&
+        existing().customerId == request.auth.uid &&
+        request.query.limit != null && request.query.limit <= 100
+      );
+      allow create: if isSignedInCustomer() &&
+        isValidId(orderId) &&
+        isValidPayment(incoming(), orderId) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().status in ['Pending', 'Submitted'] &&
+        incoming().createdAt == request.time;
+      allow update: if isValidId(orderId) &&
+        isValidPayment(incoming(), orderId) &&
+        incoming().orderId == existing().orderId &&
+        incoming().customerId == existing().customerId &&
+        incoming().amount == existing().amount &&
+        incoming().createdAt == existing().createdAt &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'verifiedBy', 'verifiedAt', 'adminNote', 'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedInCustomer() &&
+            existing().customerId == request.auth.uid &&
+            existing().status in ['Pending', 'Rejected'] &&
+            incoming().status == 'Submitted' &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'utr', 'screenshotUrl', 'screenshotPath',
+              'screenshotFileName', 'screenshotStatus', 'submittedAt', 'updatedAt'
+            ])
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------- /order_tracking/{orderId} (Private Order Timeline & Tracking) ----------
+    match /order_tracking/{orderId} {
+      allow get: if isValidId(orderId) && (
+        isAdmin() ||
+        (isSignedInCustomer() && existing().customerId == request.auth.uid)
+      );
+      allow list: if (
+        isAdmin() && request.query.limit != null && request.query.limit <= 200
+      ) || (
+        isSignedInCustomer() &&
+        existing().customerId == request.auth.uid &&
+        request.query.limit != null && request.query.limit <= 100
+      );
+      allow create: if isSignedInCustomer() &&
+        isValidId(orderId) &&
+        isValidOrderTracking(incoming(), orderId) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().currentStatus in ['Pending', 'Payment Verification'] &&
+        incoming().paymentStatus in ['Pending', 'Submitted'];
+      allow update: if isValidId(orderId) &&
+        isValidOrderTracking(incoming(), orderId) &&
+        incoming().orderId == existing().orderId &&
+        incoming().customerId == existing().customerId &&
+        (
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'currentStatus', 'paymentStatus', 'courierName',
+              'trackingNumber', 'trackingUrl', 'estimatedDelivery', 'events', 'updatedAt'
+            ])
+          ) ||
+          (
+            isSignedInCustomer() &&
+            existing().customerId == request.auth.uid &&
+            incoming().events.size() == existing().events.size() + 1 &&
+            (
+              (
+                existing().currentStatus in ['Pending', 'Payment Verification'] &&
+                incoming().currentStatus == 'Cancelled' &&
+                incoming().paymentStatus == existing().paymentStatus &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['currentStatus', 'events', 'updatedAt'])
+              ) ||
+              (
+                existing().currentStatus == 'Delivered' &&
+                incoming().currentStatus == 'Return Requested' &&
+                incoming().paymentStatus == existing().paymentStatus &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['currentStatus', 'events', 'updatedAt'])
+              ) ||
+              (
+                existing().paymentStatus in ['Pending', 'Rejected'] &&
+                incoming().paymentStatus == 'Submitted' &&
+                incoming().currentStatus == 'Payment Verification' &&
+                incoming().diff(existing()).affectedKeys().hasOnly(['currentStatus', 'paymentStatus', 'events', 'updatedAt'])
+              )
+            )
+          )
+        );
+      allow delete: if false;
+    }
+
+    // ---------- /admin_settings/{settingId} (Strictly Admin-Only) ----------
+    match /admin_settings/{settingId} {
+      allow get: if isAdmin() && isValidId(settingId) && settingId == 'default';
+      allow list: if false;
+      allow create, update: if isAdmin() &&
+        isValidId(settingId) && settingId == 'default' &&
+        isValidAdminSettings(incoming());
+      allow delete: if false;
+    }
+
+    // ---------- /banners/{bannerId} (Public Read, Admin Write) ----------
+    match /banners/{bannerId} {
+      allow get: if isValidId(bannerId);
+      allow list: if request.query.limit != null && request.query.limit <= 200;
+      allow create: if isVerifiedUser() && isAdmin() && isValidId(bannerId) && isValidBanner(incoming(), bannerId);
+      allow update: if isVerifiedUser() && isAdmin() && isValidId(bannerId) && isValidBanner(incoming(), bannerId) && incoming().id == existing().id;
+      allow delete: if isVerifiedUser() && isAdmin() && isValidId(bannerId);
+    }
+
+    // ---------- /offers/{offerId} (Public Read, Admin Write) ----------
+    match /offers/{offerId} {
+      allow get: if isValidId(offerId);
+      allow list: if request.query.limit != null && request.query.limit <= 200;
+      allow create: if isVerifiedUser() && isAdmin() && isValidId(offerId) && isValidOffer(incoming(), offerId);
+      allow update: if isVerifiedUser() && isAdmin() && isValidId(offerId) && isValidOffer(incoming(), offerId) && incoming().id == existing().id;
+      allow delete: if isVerifiedUser() && isAdmin() && isValidId(offerId);
+    }
+
+    // ---------- /support_requests/{requestId} (Owner & Admin Isolated Support Tickets) ----------
+    match /support_requests/{requestId} {
+      allow get: if isValidId(requestId) && (
+        isAdmin() ||
+        (isSignedInCustomer() && existing().customerId == request.auth.uid)
+      );
+      allow list: if (
+        isAdmin() && request.query.limit != null && request.query.limit <= 200
+      ) || (
+        isSignedInCustomer() &&
+        existing().customerId == request.auth.uid &&
+        request.query.limit != null && request.query.limit <= 100
+      );
+      allow create: if isSignedInCustomer() &&
+        isValidId(requestId) &&
+        isValidSupportRequest(incoming(), requestId) &&
+        incoming().customerId == request.auth.uid &&
+        incoming().status == 'Open' &&
+        (!('adminReply' in incoming()) || incoming().adminReply == '') &&
+        incoming().createdAt == request.time;
+      allow update: if isAdmin() &&
+        isValidId(requestId) &&
+        isValidSupportRequest(incoming(), requestId) &&
+        incoming().id == existing().id &&
+        incoming().customerId == existing().customerId &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['status', 'adminReply', 'updatedAt']);
+      allow delete: if isAdmin() && isValidId(requestId);
     }
 
     // ---------- /importLogs/{logId} (Admin-Only Immutable Bulk Import Audit Trail) ----------

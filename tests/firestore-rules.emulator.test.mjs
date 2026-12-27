@@ -305,3 +305,61 @@ test('Storage: public GET allowed on product images, public LIST & draft GET den
   await assertSucceeds(deleteObject(validRef));
   await assertFails(deleteObject(ref(adminStorage, 'products/p01/bad.svg')));
 });
+
+test('Firestore: /customers isolates PII per UID, blocks unauthenticated and cross-customer access, prevents role escalation, and allows verified Google Admin access', async () => {
+  const custAUid = 'Wl0OrkzMMqO1oCBMZg3QzdS4vvR2';
+  const custBUid = 'cust-other-uid-999';
+  const custADb = testEnv.authenticatedContext(custAUid, {
+    email: 'customer-a@example.com',
+    email_verified: true,
+    firebase: { sign_in_provider: 'password' },
+  }).firestore();
+  const custBDb = testEnv.authenticatedContext(custBUid, {
+    email: 'customer-b@example.com',
+    email_verified: true,
+    firebase: { sign_in_provider: 'google.com' },
+  }).firestore();
+  const adminDb = testEnv.authenticatedContext('owner-1', GOOGLE_ADMIN_TOKEN).firestore();
+  const guestDb = testEnv.unauthenticatedContext().firestore();
+
+  const validCustomer = (uid, email, overrides = {}) => ({
+    uid,
+    name: 'Test Customer',
+    email,
+    phone: '9921949444',
+    provider: 'password',
+    addresses: [],
+    wishlist: [],
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+    ...overrides,
+  });
+
+  // 1. Customer cannot create another customer's profile or inject role/isAdmin
+  await assertFails(setDoc(doc(custADb, 'customers', custBUid), validCustomer(custBUid, 'customer-a@example.com')));
+  await assertFails(setDoc(doc(custADb, 'customers', custAUid), validCustomer(custAUid, 'customer-a@example.com', { role: 'admin' })));
+  await assertFails(setDoc(doc(custADb, 'customers', custAUid), validCustomer(custAUid, 'customer-a@example.com', { isAdmin: true })));
+
+  // 2. Customer creates and reads own profile (PASS)
+  await assertSucceeds(setDoc(doc(custADb, 'customers', custAUid), validCustomer(custAUid, 'customer-a@example.com')));
+  await assertSucceeds(getDoc(doc(custADb, 'customers', custAUid)));
+
+  // 3. Customer cannot assign admin role on update (DENIED)
+  await assertFails(updateDoc(doc(custADb, 'customers', custAUid), { role: 'admin', updatedAt: serverTimestamp() }));
+  await assertFails(updateDoc(doc(custADb, 'customers', custAUid), { isAdmin: true, updatedAt: serverTimestamp() }));
+
+  // 4. Customer updates own profile safely (PASS)
+  await assertSucceeds(updateDoc(doc(custADb, 'customers', custAUid), { name: 'Updated Customer', updatedAt: serverTimestamp() }));
+
+  // 5. Customer reads another customer's profile (DENIED)
+  await assertFails(getDoc(doc(custBDb, 'customers', custAUid)));
+  await assertFails(updateDoc(doc(custBDb, 'customers', custAUid), { name: 'Hijacked', updatedAt: serverTimestamp() }));
+
+  // 6. Unauthenticated read (DENIED)
+  await assertFails(getDoc(doc(guestDb, 'customers', custAUid)));
+
+  // 7. Verified Google Admin can read and manage customer profile (PASS)
+  await assertSucceeds(getDoc(doc(adminDb, 'customers', custAUid)));
+  await assertSucceeds(updateDoc(doc(adminDb, 'customers', custAUid), { phone: '9607949444', updatedAt: serverTimestamp() }));
+});
+

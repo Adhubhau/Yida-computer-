@@ -31,7 +31,34 @@ export const PUBLIC_DIRS = Object.freeze([
 export const VENDOR_BUNDLES = Object.freeze([
   ['node_modules/xlsx/dist/xlsx.full.min.js', 'js/vendor/xlsx.full.min.js'],
   ['node_modules/fflate/esm/browser.js', 'js/vendor/fflate.browser.js'],
+  ['node_modules/@supabase/supabase-js/dist/umd/supabase.js', 'js/vendor/supabase.js'],
 ]);
+
+function isSafePublishableKeyForClient(key) {
+  if (typeof key !== 'string') return false;
+  const trimmed = key.trim();
+  if (!trimmed) return false;
+  if (/^(sb_secret_|sbp_)/i.test(trimmed) || /service_role/i.test(trimmed)) return false;
+  const parts = trimmed.split('.');
+  if (parts.length === 3) {
+    try {
+      const b64 = parts[1].replace(/-/g, '+').replace(/_/g, '/');
+      const padded = b64 + '='.repeat((4 - (b64.length % 4)) % 4);
+      const payload = JSON.parse(Buffer.from(padded, 'base64').toString('utf8'));
+      if (payload && typeof payload.role === 'string' && payload.role.toLowerCase() === 'service_role') return false;
+    } catch {
+      return false;
+    }
+  }
+  return true;
+}
+
+export function buildSupabaseEnvScript(env = process.env) {
+  const url = typeof env?.VITE_SUPABASE_URL === 'string' ? env.VITE_SUPABASE_URL.trim() : '';
+  const rawKey = typeof env?.VITE_SUPABASE_PUBLISHABLE_KEY === 'string' ? env.VITE_SUPABASE_PUBLISHABLE_KEY.trim() : '';
+  const safeKey = rawKey && isSafePublishableKeyForClient(rawKey) ? rawKey : '';
+  return `// Auto-generated public Supabase config (publishable values only).\nwindow.__YIDA_SUPABASE_CONFIG__ = Object.freeze(${JSON.stringify({ url, publishableKey: safeKey })});\n`;
+}
 
 const FORBIDDEN_IN_DIST = Object.freeze([
   'server.js',
@@ -94,6 +121,10 @@ export async function buildPublicDist() {
     await fs.mkdir(path.dirname(dst), { recursive: true });
     await fs.copyFile(src, dst);
   }
+
+  // Emit strictly public-only Supabase runtime config (empty strings if unset; rejects secret keys)
+  await fs.mkdir(path.join(DIST, 'js'), { recursive: true });
+  await fs.writeFile(path.join(DIST, 'js', 'supabase-env.js'), buildSupabaseEnvScript(process.env), 'utf8');
 
   // Post-build verification: ensure zero private/server/config files exist in dist/
   for (const forbidden of FORBIDDEN_IN_DIST) {

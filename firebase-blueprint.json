@@ -30,24 +30,10 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "shopName",
-        "shortName",
-        "tagline",
-        "phone",
-        "whatsapp",
-        "address",
-        "mapQuery",
-        "timing",
-        "instagram",
-        "heroKicker",
-        "heroTitle",
-        "heroSub",
-        "offerText",
-        "offerActive",
-        "showOutOfStock",
-        "lowStockAt",
-        "version",
-        "updatedAt"
+        "shopName", "shortName", "tagline", "phone", "whatsapp",
+        "address", "mapQuery", "timing", "instagram",
+        "heroKicker", "heroTitle", "heroSub", "offerText",
+        "offerActive", "showOutOfStock", "lowStockAt", "version", "updatedAt"
       ]
     },
     "Category": {
@@ -65,7 +51,7 @@
     },
     "Product": {
       "title": "Product",
-      "description": "Catalog product with live stock count, specifications, and image URLs.",
+      "description": "Catalog product with live stock count, availability flag, specifications, and image URLs.",
       "type": "object",
       "properties": {
         "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
@@ -76,6 +62,8 @@
         "mrp": { "type": "number" },
         "price": { "type": "number" },
         "stock": { "type": "number" },
+        "lowStockAt": { "type": "number" },
+        "active": { "type": "boolean" },
         "tags": { "type": "array", "description": "Bounded list of up to 10 tags" },
         "highlights": { "type": "array", "description": "Bounded list of up to 15 highlight strings" },
         "specs": { "type": "object", "description": "Specification key-value map" },
@@ -89,20 +77,8 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": [
-        "id",
-        "name",
-        "brand",
-        "category",
-        "mrp",
-        "price",
-        "stock",
-        "tags",
-        "highlights",
-        "specs",
-        "desc",
-        "images",
-        "createdAt",
-        "updatedAt"
+        "id", "name", "brand", "category", "mrp", "price", "stock",
+        "tags", "highlights", "specs", "desc", "images", "createdAt", "updatedAt"
       ]
     },
     "Service": {
@@ -133,6 +109,215 @@
         "updatedAt": { "type": "string", "format": "date-time" }
       },
       "required": ["id", "name", "text", "stars", "createdAt", "updatedAt"]
+    },
+    "Customer": {
+      "title": "Customer",
+      "description": "Private customer profile, saved addresses, and wishlist strictly isolated to the owning uid or admins.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "provider": { "type": "string", "maxLength": 40 },
+        "addresses": { "type": "array", "description": "Bounded list of up to 5 saved delivery addresses" },
+        "wishlist": { "type": "array", "description": "Bounded list of up to 100 product IDs" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "name", "email", "phone", "addresses", "wishlist", "createdAt", "updatedAt"]
+    },
+    "Cart": {
+      "title": "Cart",
+      "description": "Private persistent shopping cart document strictly isolated to the owning uid.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "items": { "type": "array", "description": "Bounded list of up to 50 {id, qty} cart items" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "items", "updatedAt"]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Customer purchase order with immutable pricing snapshot, delivery mode, status lifecycle, and admin notes.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "customerName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "customerEmail": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "customerPhone": { "type": "string", "minLength": 10, "maxLength": 20 },
+        "deliveryMethod": { "type": "string", "enum": ["Home delivery", "Store pickup"] },
+        "shippingAddress": { "type": "object" },
+        "items": { "type": "array", "description": "Bounded list of up to 50 ordered product line snapshots" },
+        "mrpTotal": { "type": "number" },
+        "subtotal": { "type": "number" },
+        "discount": { "type": "number" },
+        "deliveryCharge": { "type": "number" },
+        "total": { "type": "number" },
+        "status": {
+          "type": "string",
+          "enum": [
+            "Pending", "Payment Verification", "Confirmed", "Processing", "Packed",
+            "Shipped", "Out for Delivery", "Delivered", "Cancelled",
+            "Return Requested", "Returned", "Refund Pending", "Refunded"
+          ]
+        },
+        "paymentStatus": {
+          "type": "string",
+          "enum": ["Pending", "Submitted", "Verified", "Rejected", "Refunded"]
+        },
+        "cancelReason": { "type": "string", "maxLength": 400 },
+        "returnReason": { "type": "string", "maxLength": 400 },
+        "adminNote": { "type": "string", "maxLength": 800 },
+        "courierName": { "type": "string", "maxLength": 100 },
+        "trackingNumber": { "type": "string", "maxLength": 100 },
+        "trackingUrl": { "type": "string", "maxLength": 500 },
+        "estimatedDelivery": { "type": "string", "maxLength": 80 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderId", "customerId", "customerName", "customerEmail", "customerPhone",
+        "deliveryMethod", "items", "mrpTotal", "subtotal", "discount",
+        "deliveryCharge", "total", "status", "paymentStatus", "createdAt", "updatedAt"
+      ]
+    },
+    "Payment": {
+      "title": "Payment",
+      "description": "Private manual UPI QR payment verification record strictly isolated to order owner and authorized admins.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "method": { "type": "string", "enum": ["UPI QR"] },
+        "amount": { "type": "number" },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "utr": { "type": "string", "maxLength": 40 },
+        "screenshotUrl": { "type": "string", "maxLength": 500 },
+        "screenshotPath": { "type": "string", "maxLength": 240 },
+        "screenshotFileName": { "type": "string", "maxLength": 160 },
+        "screenshotStatus": { "type": "string", "enum": ["none", "uploaded", "external_url", "storage_pending_setup"] },
+        "status": { "type": "string", "enum": ["Pending", "Submitted", "Verified", "Rejected", "Refunded"] },
+        "adminNote": { "type": "string", "maxLength": 500 },
+        "verifiedBy": { "type": "string", "maxLength": 200 },
+        "verifiedAt": { "type": "string", "format": "date-time" },
+        "submittedAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "customerId", "method", "amount", "status", "createdAt", "updatedAt"]
+    },
+    "PaymentSettings": {
+      "title": "PaymentSettings",
+      "description": "Public UPI QR code configuration, delivery charges, and store pickup instructions.",
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "upiId": { "type": "string", "maxLength": 100 },
+        "payeeName": { "type": "string", "maxLength": 100 },
+        "qrImageUrl": { "type": "string", "maxLength": 500 },
+        "instructions": { "type": "string", "maxLength": 600 },
+        "deliveryCharge": { "type": "number" },
+        "freeDeliveryAbove": { "type": "number" },
+        "pickupInstructions": { "type": "string", "maxLength": 600 },
+        "version": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "enabled", "upiId", "payeeName", "qrImageUrl", "instructions",
+        "deliveryCharge", "freeDeliveryAbove", "pickupInstructions", "version", "updatedAt"
+      ]
+    },
+    "OrderTracking": {
+      "title": "OrderTracking",
+      "description": "Private order tracking state and chronological status timeline visible only to owning customer and admins.",
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "minLength": 6, "maxLength": 40, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "deliveryMethod": { "type": "string", "enum": ["Home delivery", "Store pickup"] },
+        "currentStatus": { "type": "string", "maxLength": 40 },
+        "paymentStatus": { "type": "string", "maxLength": 40 },
+        "courierName": { "type": "string", "maxLength": 100 },
+        "trackingNumber": { "type": "string", "maxLength": 100 },
+        "trackingUrl": { "type": "string", "maxLength": 500 },
+        "estimatedDelivery": { "type": "string", "maxLength": 80 },
+        "events": { "type": "array", "description": "Bounded timeline list of up to 40 timestamped status events" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["orderId", "customerId", "deliveryMethod", "currentStatus", "paymentStatus", "events", "updatedAt"]
+    },
+    "AdminSettings": {
+      "title": "AdminSettings",
+      "description": "Admin-only operational preferences and store management metadata (never public).",
+      "type": "object",
+      "properties": {
+        "lowStockDefault": { "type": "number" },
+        "orderPrefix": { "type": "string", "maxLength": 8 },
+        "storageProviderNote": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["lowStockDefault", "orderPrefix", "updatedAt"]
+    },
+    "Banner": {
+      "title": "Banner",
+      "description": "Homepage promotional carousel banner managed by authorized admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "kicker": { "type": "string", "maxLength": 80 },
+        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+        "subtitle": { "type": "string", "maxLength": 300 },
+        "ctaLabel": { "type": "string", "maxLength": 50 },
+        "ctaHref": { "type": "string", "maxLength": 240 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "bgColor": { "type": "string", "maxLength": 20 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "subtitle", "ctaLabel", "ctaHref", "active", "sortOrder", "updatedAt"]
+    },
+    "Offer": {
+      "title": "Offer",
+      "description": "Promotional offer and discount campaign managed by authorized admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "title": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "code": { "type": "string", "maxLength": 32 },
+        "badge": { "type": "string", "maxLength": 40 },
+        "desc": { "type": "string", "maxLength": 300 },
+        "discountPercent": { "type": "number" },
+        "minOrder": { "type": "number" },
+        "validUntil": { "type": "string", "maxLength": 40 },
+        "active": { "type": "boolean" },
+        "sortOrder": { "type": "number" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "title", "desc", "active", "sortOrder", "updatedAt"]
+    },
+    "SupportRequest": {
+      "title": "SupportRequest",
+      "description": "Private customer support request visible only to the submitting customer and authorized admins.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 64, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "customerId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_-]+$" },
+        "name": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 200 },
+        "phone": { "type": "string", "maxLength": 20 },
+        "orderId": { "type": "string", "maxLength": 40 },
+        "subject": { "type": "string", "minLength": 2, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Resolved", "Closed"] },
+        "adminReply": { "type": "string", "maxLength": 1200 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "customerId", "name", "email", "subject", "message", "status", "createdAt", "updatedAt"]
     },
     "AdminUser": {
       "title": "AdminUser",
@@ -182,15 +367,55 @@
     },
     "/products/{productId}": {
       "schema": { "$ref": "#/entities/Product" },
-      "description": "Catalog products with live inventory, SKU, optimistic revision, and pricing."
+      "description": "Catalog products with live inventory, SKU, active status, optimistic revision, and pricing."
     },
     "/services/{serviceId}": {
       "schema": { "$ref": "#/entities/Service" },
-      "description": "Shop services bookable on WhatsApp."
+      "description": "Shop services bookable via Service Desk and WhatsApp."
     },
     "/reviews/{reviewId}": {
       "schema": { "$ref": "#/entities/Review" },
       "description": "Storefront customer reviews."
+    },
+    "/customers/{userId}": {
+      "schema": { "$ref": "#/entities/Customer" },
+      "description": "Private customer profiles, saved addresses, and wishlists."
+    },
+    "/carts/{userId}": {
+      "schema": { "$ref": "#/entities/Cart" },
+      "description": "Private persistent customer shopping carts."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Customer orders with strict role-gated lifecycle transitions."
+    },
+    "/payments/{orderId}": {
+      "schema": { "$ref": "#/entities/Payment" },
+      "description": "Private manual UPI QR payment verification records and screenshot metadata."
+    },
+    "/payment_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/PaymentSettings" },
+      "description": "Public UPI QR code and delivery/pickup payment configuration (settingId = 'public')."
+    },
+    "/order_tracking/{orderId}": {
+      "schema": { "$ref": "#/entities/OrderTracking" },
+      "description": "Private order tracking details and status timeline events."
+    },
+    "/admin_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AdminSettings" },
+      "description": "Admin-only internal settings."
+    },
+    "/banners/{bannerId}": {
+      "schema": { "$ref": "#/entities/Banner" },
+      "description": "Public homepage promotional banners managed by admins."
+    },
+    "/offers/{offerId}": {
+      "schema": { "$ref": "#/entities/Offer" },
+      "description": "Public promotional offers and discount campaigns managed by admins."
+    },
+    "/support_requests/{requestId}": {
+      "schema": { "$ref": "#/entities/SupportRequest" },
+      "description": "Private customer support tickets isolated to owning customer and admins."
     },
     "/importLogs/{logId}": {
       "schema": { "$ref": "#/entities/ImportLog" },

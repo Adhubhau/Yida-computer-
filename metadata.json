@@ -1,5 +1,8 @@
 {
-  "name": "YIDA Computers — Bhushan Computer",
-  "description": "Yida Computers (Yida · By Intus Infotech) storefront and admin catalog for laptops, desktops, gaming PCs, refurbished systems, and computer repair services.",
-  "requestFramePermissions": []
+  "name": "YIDA Computers",
+  "description": "Yida Computers (Yida · By Intus Infotech) storefront, AI shopping assistant, and admin catalog for laptops, desktops, gaming PCs, refurbished systems, and computer repair services.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
 }
