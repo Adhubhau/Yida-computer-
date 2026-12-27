@@ -27,7 +27,7 @@
 <link rel="apple-touch-icon" href="img/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="preload" href="fonts/Inter.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="css/store.css?v=20">
+<link rel="stylesheet" href="css/store.css?v=21">
 <script src="js/redirect.js"></script>
 <script type="application/ld+json">
 {
@@ -78,7 +78,7 @@
     </div>
     <div class="hdr-acts">
       <div class="acct cust-acct" id="custAcctWrap">
-        <button class="acct-btn" id="custAuthBtn" type="button" aria-haspopup="true" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span id="custAuthLabel">Account</span><svg class="icon chev" aria-hidden="true"><use href="#i-down"/></svg></button>
+        <button class="acct-btn" id="custAuthBtn" type="button" aria-haspopup="true" aria-expanded="false"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span id="custAuthLabel">Login</span><svg class="icon chev" aria-hidden="true"><use href="#i-down"/></svg></button>
         <div class="acct-menu" id="custMenu" role="menu">
           <div class="acct-head"><b id="custMenuTitle">Customer Account</b><a href="#track" class="acct-wa">Track Order</a></div>
           <a role="menuitem" href="#account/profile"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span>My Profile</span></a>
@@ -103,6 +103,7 @@
         </div>
       </div>
       <button class="hdr-link pwa-install" id="pwaInstallBtn" type="button" hidden aria-label="Install Yida Computers app"><svg class="icon" aria-hidden="true"><use href="#i-download"/></svg><span>Install App</span></button>
+      <a class="hdr-link hdr-login" id="mobLoginBtn" href="#account/profile" aria-label="Login or My Account"><svg class="icon" aria-hidden="true"><use href="#i-user"/></svg><span id="mobLoginLbl">Login</span></a>
       <a class="hdr-link wish-link" href="#account/wishlist" aria-label="Wishlist"><span class="cart-ic"><svg class="icon" aria-hidden="true"><use href="#i-heart"/></svg><b class="cart-count" id="wishCount">0</b></span></a>
       <a class="hdr-link seller" href="#services" data-go="services"><svg class="icon" aria-hidden="true"><use href="#i-wrench"/></svg><span>Service / Repair</span></a>
       <a class="hdr-link hdr-wa" data-wa-catalog href="https://wa.me/c/919921949444" target="_blank" rel="noopener" aria-label="Open Official WhatsApp Catalog"><svg class="icon fill" aria-hidden="true"><use href="#i-wa"/></svg><span>WhatsApp</span></a>
@@ -339,8 +340,8 @@
 <script src="data/seed.js?v=17" defer></script>
 <script type="module" src="js/ecommerce-engine.js?v=17"></script>
 <script type="module" src="js/ai-assistant-engine.js?v=17"></script>
-<script type="module" src="js/supabase-adapter.js?v=17"></script>
+<script type="module" src="js/supabase-adapter.js?v=21"></script>
 <script src="js/store.js?v=17" defer></script>
-<script src="js/app.js?v=20" defer></script>
+<script src="js/app.js?v=21" defer></script>
 </body>
 </html>

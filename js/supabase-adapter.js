@@ -427,6 +427,9 @@ async function createSupabaseAdapter() {
     await refreshAdminFlag();
     authReady = true;
     if (resolveInitialAuth) { resolveInitialAuth(); resolveInitialAuth = null; }
+    if (currentUser && reason === 'SIGNED_IN' && !window.location.pathname.endsWith('/admin.html')) {
+      syncLoginRecord().catch(() => {});
+    }
     notifyAuthListeners(reason);
   }
 
@@ -1089,9 +1092,13 @@ async function createSupabaseAdapter() {
   }
 
   async function loginCustomerGoogle() {
+    try { sessionStorage.setItem('yida_post_oauth_tab', 'account/profile'); } catch {}
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin + window.location.pathname + '#account/profile' },
+      options: {
+        redirectTo: window.location.origin + window.location.pathname,
+        queryParams: { prompt: 'select_account' },
+      },
     });
     if (error) throw mapAuthError(error);
     return { redirecting: true };
@@ -1431,7 +1438,10 @@ async function createSupabaseAdapter() {
   async function loginWithGoogle() {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: 'google',
-      options: { redirectTo: window.location.origin + '/admin.html' },
+      options: {
+        redirectTo: window.location.origin + '/admin.html',
+        queryParams: { prompt: 'select_account' },
+      },
     });
     if (error) throw mapAuthError(error);
     return { redirecting: true };

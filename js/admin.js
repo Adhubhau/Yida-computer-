@@ -2508,6 +2508,10 @@
     }
 
     Store.onAuthChange(({ isAdmin, reason }) => {
+      if (isAdmin && $('#appView').hidden && (reason === 'SIGNED_IN' || reason === 'admin_login' || reason === 'TOKEN_REFRESHED')) {
+        showApp();
+        return;
+      }
       if (!isAdmin && (reason === 'logout' || reason === 'unauthorized') && !$('#appView').hidden) {
         resetAdminUi('Your admin session ended. Please sign in again.');
       }

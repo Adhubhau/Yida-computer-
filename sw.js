@@ -1,20 +1,20 @@
 // YIDA Computers Service Worker — safe offline storefront shell cache.
 // Never caches admin.html, Supabase APIs, auth endpoints, or 206 partial video responses.
-const CACHE_NAME = 'yida-store-v9';
+const CACHE_NAME = 'yida-store-v10';
 const SHELL_ASSETS = [
   '/',
   '/index.html',
   '/favicon.svg',
   '/manifest.webmanifest',
-  '/css/store.css?v=20',
+  '/css/store.css?v=21',
   '/img/yida-expert.webp',
   '/data/seed.js?v=17',
   '/js/redirect.js',
   '/js/ecommerce-engine.js?v=17',
   '/js/ai-assistant-engine.js?v=17',
-  '/js/supabase-adapter.js?v=17',
+  '/js/supabase-adapter.js?v=21',
   '/js/store.js?v=17',
-  '/js/app.js?v=20',
+  '/js/app.js?v=21',
   '/img/icon-192.png',
   '/img/icon-512.png',
 ];

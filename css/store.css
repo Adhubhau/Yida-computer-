@@ -51,6 +51,7 @@ h1,h2,h3{margin:0;line-height:1.25}
 .sg-item mark{background:none;color:inherit;font-weight:700}
 .sg-empty{padding:14px 16px;color:var(--muted)}
 .hdr-acts{display:flex;align-items:center;gap:22px;flex:none}
+.hdr-login{display:none}
 .acct{position:relative}
 .acct-btn{display:flex;align-items:center;gap:6px;height:36px;padding:0 14px;background:#fff;color:#000;border-radius:3px;font-weight:600;font-size:15px;transition:box-shadow .2s}
 .acct-btn .icon{width:18px;height:18px}
@@ -521,7 +522,10 @@ main{max-width:1400px;margin:0 auto;padding:10px 10px 16px}
   .search-form input{font-size:15px;padding:0 12px}
   .acct,.seller{display:none}
   .hdr-link>span:not(.cart-ic){display:none}
-  .hdr-link{width:40px;height:40px;justify-content:center;border-radius:50%}
+  .hdr-link{width:38px;height:38px;justify-content:center;border-radius:50%}
+  .hdr-login{display:inline-flex;width:auto;height:32px;padding:0 10px;gap:4px;border-radius:999px;background:#fff;color:#000!important;font-size:12px;font-weight:700;align-items:center;flex-shrink:0}
+  .hdr-login>span{display:inline!important;white-space:nowrap}
+  .hdr-login .icon{width:15px;height:15px}
   .hdr-wa{display:flex}
   .hdr-wa .icon{width:22px;height:22px}
   .cart-link .icon{width:23px;height:23px}

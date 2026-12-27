@@ -969,9 +969,12 @@
   function updateCustHeader() {
     const u = Store.currentUser ? Store.currentUser() : null;
     const lbl = $('#custAuthLabel');
+    const mobLbl = $('#mobLoginLbl');
     const title = $('#custMenuTitle');
     const lo = $('#custMenuLogout');
-    if (lbl) lbl.textContent = u ? ((custProfile?.name || u.displayName || u.email || 'Account').split(' ')[0].slice(0, 12)) : 'Account';
+    const shortName = u ? ((custProfile?.name || u.displayName || u.email || 'Account').split(' ')[0].slice(0, 12)) : 'Login';
+    if (lbl) lbl.textContent = shortName;
+    if (mobLbl) mobLbl.textContent = u ? shortName.slice(0, 8) : 'Login';
     if (title) title.textContent = u ? (custProfile?.name || u.displayName || u.email || 'My Account') : 'Sign in / Register';
     if (lo) lo.hidden = !u;
   }
@@ -1041,6 +1044,14 @@
         }
       }
       updateCustHeader();
+      try {
+        const postTab = sessionStorage.getItem('yida_post_oauth_tab');
+        if (postTab) {
+          sessionStorage.removeItem('yida_post_oauth_tab');
+          location.hash = '#' + postTab;
+          return custProfile;
+        }
+      } catch {}
       if (view === 'account' || view === 'checkout') {
         if (view === 'account') renderAccount();
         if (view === 'checkout') renderCheckout();
