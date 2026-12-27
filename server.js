@@ -1,8 +1,7 @@
-// YIDA Computers — Local static development server (parity with Netlify dist/ hosting).
+// YIDA Computers — Production & local Express server (hosted on Google Cloud Run).
 // Serves strictly allowlisted public storefront/admin assets, local vendor bundles for
-// Excel/ZIP bulk import, /admin redirect, and full security headers.
-// All admin authentication and data persistence run directly through Firebase Auth,
-// Firestore Security Rules, and Firebase Storage Rules.
+// Excel/ZIP bulk import & Supabase, /admin redirect, /api/health, and full security headers.
+// All authentication, RLS, storage, and AI Advisor Edge Functions run on Supabase.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -129,6 +128,39 @@ function getPublicSupabaseConfig() {
   return { url: url.replace(/\/+$/, ''), key };
 }
 
+// Health check endpoint for Cloud Run monitoring
+app.get('/api/health', (_req, res) => {
+  res.setHeader('Cache-Control', 'no-store');
+  res.json({
+    ok: true,
+    service: 'yida-computers',
+    status: 'healthy',
+    timestamp: new Date().toISOString(),
+  });
+});
+
+async function verifySupabaseJwt(req) {
+  const authHeader = String(req.headers.authorization || '');
+  const token = authHeader.toLowerCase().startsWith('bearer ') ? authHeader.slice(7).trim() : '';
+  if (!token) return null;
+  const { url, key } = getPublicSupabaseConfig();
+  if (!url || !key || /^(sb_secret_|sbp_)/i.test(key)) return null;
+  try {
+    const resp = await fetch(`${url}/auth/v1/user`, {
+      headers: {
+        apikey: key,
+        Authorization: `Bearer ${token}`,
+      },
+      signal: AbortSignal.timeout(5000),
+    });
+    if (!resp.ok) return null;
+    const user = await resp.json();
+    return user && typeof user.id === 'string' ? user : null;
+  } catch {
+    return null;
+  }
+}
+
 async function fetchAuthoritativeCatalog() {
   const { url, key } = getPublicSupabaseConfig();
   if (!url || !key || /^(sb_secret_|sbp_)/i.test(key)) {
@@ -140,6 +172,7 @@ async function fetchAuthoritativeCatalog() {
       apikey: key,
       Accept: 'application/json',
     },
+    signal: AbortSignal.timeout(8000),
   });
   if (!resp.ok) {
     throw new Error(`Catalog fetch HTTP ${resp.status}`);
@@ -168,11 +201,21 @@ async function fetchAuthoritativeCatalog() {
     }));
 }
 
-// Server-side AI Computer Shopping Assistant endpoint.
-// Strictly fetches authoritative live in-stock products from Supabase (NEVER trusts client-supplied catalog/prices/stock).
-// Uses Gemini ONLY when GEMINI_API_KEY is set on the server; otherwise returns deterministic catalog-engine recommendations.
+// Server-side AI Computer Shopping Assistant endpoint (secondary fallback API).
+// Verifies Supabase JWT, enforces rate limiting & 8kb cap, and fetches authoritative live in-stock
+// products from Supabase (NEVER trusts client-supplied catalog/prices/stock).
+const SERVER_AI_REQUIRE_AUTH = String(process.env.AI_REQUIRE_AUTH ?? 'true').toLowerCase() !== 'false';
 app.post('/api/ai/recommend', express.json({ limit: '8kb' }), async (req, res) => {
-  if (!checkAiRateLimit(req.ip)) {
+  const authUser = await verifySupabaseJwt(req);
+  if (SERVER_AI_REQUIRE_AUTH && !authUser) {
+    return res.status(401).json({
+      ok: false,
+      authRequired: true,
+      error: 'Please sign in to chat with Yida Expert.',
+    });
+  }
+  const rateKey = authUser ? `user:${authUser.id}` : `ip:${req.ip || 'unknown'}`;
+  if (!checkAiRateLimit(rateKey)) {
     return res.status(429).json({
       ok: false,
       error: 'Too many requests. Please wait a minute and try again.',

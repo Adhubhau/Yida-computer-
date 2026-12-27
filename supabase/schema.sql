@@ -270,7 +270,7 @@ create table if not exists public.orders (
     'Return Requested', 'Returned', 'Refund Pending', 'Refunded'
   )),
   payment_status text not null default 'Pending' check (payment_status in (
-    'Pending', 'Submitted', 'Verified', 'Rejected', 'Refunded'
+    'Pending', 'Submitted', 'Verified', 'Rejected', 'Refund Pending', 'Refunded'
   )),
   cancel_reason text not null default '' check (char_length(cancel_reason) <= 400),
   return_reason text not null default '' check (char_length(return_reason) <= 400),
@@ -300,7 +300,7 @@ create table if not exists public.payments (
   screenshot_path text not null default '' check (char_length(screenshot_path) <= 240),
   screenshot_file_name text not null default '' check (char_length(screenshot_file_name) <= 160),
   screenshot_status text not null default 'none' check (screenshot_status in ('none', 'uploaded', 'external_url', 'storage_pending_setup')),
-  status text not null default 'Pending' check (status in ('Pending', 'Submitted', 'Verified', 'Rejected', 'Refunded')),
+  status text not null default 'Pending' check (status in ('Pending', 'Submitted', 'Verified', 'Rejected', 'Refund Pending', 'Refunded')),
   admin_note text not null default '' check (char_length(admin_note) <= 500),
   verified_by text not null default '' check (char_length(verified_by) <= 200),
   verified_at timestamptz,
@@ -321,7 +321,7 @@ create table if not exists public.order_tracking (
     'Shipped', 'Out for Delivery', 'Delivered', 'Cancelled',
     'Return Requested', 'Returned', 'Refund Pending', 'Refunded'
   )),
-  payment_status text not null check (payment_status in ('Pending', 'Submitted', 'Verified', 'Rejected', 'Refunded')),
+  payment_status text not null check (payment_status in ('Pending', 'Submitted', 'Verified', 'Rejected', 'Refund Pending', 'Refunded')),
   courier_name text not null default '' check (char_length(courier_name) <= 100),
   tracking_number text not null default '' check (char_length(tracking_number) <= 100),
   tracking_url text not null default '' check (char_length(tracking_url) <= 500),

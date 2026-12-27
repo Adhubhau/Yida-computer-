@@ -1871,14 +1871,22 @@
     });
 
     $$('[data-payact]').forEach((b) => b.addEventListener('click', async () => {
+      if (b.disabled) return;
       const decision = b.dataset.payact;
+      const refundMsg = decision === 'Refunded'
+        ? `Confirm that you have MANUALLY refunded the UPI payment for ${o.orderId}? (No automatic bank transfer is performed.)`
+        : decision === 'Refund Pending'
+          ? `Mark payment for ${o.orderId} as Refund Pending (manual refund awaiting completion)?`
+          : `Update payment status for ${o.orderId} to ${decision}?`;
       const ok = await confirmDialog({
         title: `Mark payment as ${decision}?`,
-        message: `Update payment status for ${o.orderId} to ${decision}?`,
+        message: refundMsg,
         okText: `Mark ${decision}`,
         danger: decision === 'Rejected',
       });
       if (!ok) return;
+      const allBtns = $$('[data-payact]');
+      allBtns.forEach((x) => { x.disabled = true; });
       try {
         await Store.adminVerifyPayment({ orderId: o.orderId, decision, adminNote: ($('#payVerifyNote')?.value || '').trim() });
         await ensureOrdersLoaded(true);
@@ -1886,6 +1894,7 @@
         openOrderModal(o.orderId);
         if (view === 'orders' || view === 'dashboard') render();
       } catch (err) {
+        allBtns.forEach((x) => { x.disabled = false; });
         handleErr(err);
       }
     }));

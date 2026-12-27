@@ -271,7 +271,7 @@ test('Public dist/ build excludes all private/source/config files, netlify.toml 
   const serverJs = await fs.readFile(path.join(ROOT, 'server.js'), 'utf8');
   assert.ok(!serverJs.includes('/api/image'));
   assert.ok(!serverJs.includes('/media/'));
-  assert.match(serverJs, /connect-src[^"]*https:\/\/\*\.firebaseapp\.com/);
+  assert.match(serverJs, /connect-src[^"]*https:\/\/\*\.supabase\.co/);
 
   // netlify.toml verification (including N-1 CSP connect-src)
   const toml = await fs.readFile(path.join(ROOT, 'netlify.toml'), 'utf8');
@@ -281,7 +281,7 @@ test('Public dist/ build excludes all private/source/config files, netlify.toml 
   assert.ok(!toml.includes('/media/*'));
   assert.ok(toml.includes('Strict-Transport-Security'));
   assert.ok(toml.includes('Content-Security-Policy'));
-  assert.match(toml, /connect-src[^"]*https:\/\/\*\.firebaseapp\.com/);
+  assert.match(toml, /connect-src[^"]*https:\/\/\*\.supabase\.co/);
   assert.ok(toml.includes('X-Content-Type-Options = "nosniff"'));
   assert.ok(toml.includes('X-Frame-Options = "DENY"'));
   assert.ok(toml.includes('Referrer-Policy'));

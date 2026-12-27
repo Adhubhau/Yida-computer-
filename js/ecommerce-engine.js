@@ -23,6 +23,7 @@ export const PAYMENT_STATUSES = Object.freeze([
   'Submitted',
   'Verified',
   'Rejected',
+  'Refund Pending',
   'Refunded',
 ]);
 
@@ -50,8 +51,9 @@ export const ALLOWED_ORDER_TRANSITIONS = Object.freeze({
 export const ALLOWED_PAYMENT_TRANSITIONS = Object.freeze({
   'Pending': Object.freeze(['Submitted', 'Verified', 'Rejected']),
   'Submitted': Object.freeze(['Verified', 'Rejected']),
-  'Verified': Object.freeze(['Refunded']),
+  'Verified': Object.freeze(['Refund Pending', 'Refunded']),
   'Rejected': Object.freeze(['Submitted', 'Verified']),
+  'Refund Pending': Object.freeze(['Refunded']),
   'Refunded': Object.freeze([]),
 });
 

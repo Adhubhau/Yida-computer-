@@ -33,7 +33,7 @@ const ROOT = path.resolve(__dirname, '..');
 // ============================================================================
 // 1. Order & Payment Status Models + Transitions
 // ============================================================================
-test('ecommerce-engine defines all 13 order statuses, 5 payment statuses, and enforces valid state transitions', () => {
+test('ecommerce-engine defines all 13 order statuses, 6 payment statuses, and enforces valid state transitions', () => {
   assert.deepEqual(ORDER_STATUSES, [
     'Pending',
     'Payment Verification',
@@ -54,6 +54,7 @@ test('ecommerce-engine defines all 13 order statuses, 5 payment statuses, and en
     'Submitted',
     'Verified',
     'Rejected',
+    'Refund Pending',
     'Refunded',
   ]);
   assert.deepEqual(DELIVERY_METHODS, ['Home delivery', 'Store pickup']);
@@ -248,10 +249,10 @@ test('Firestore rules, Storage rules, storefront, admin panel, and service worke
   assert.ok(indexHtml.includes('id="vOrderConfirm"'));
   assert.ok(indexHtml.includes('id="vAccount"'));
   assert.ok(indexHtml.includes('id="vTrack"'));
-  assert.ok(indexHtml.includes('js/ecommerce-engine.js?v=16'));
-  assert.ok(indexHtml.includes('js/ai-assistant-engine.js?v=16'));
+  assert.match(indexHtml, /js\/ecommerce-engine\.js\?v=\d+/);
+  assert.match(indexHtml, /js\/ai-assistant-engine\.js\?v=\d+/);
 
-  assert.ok(adminHtml.includes('js/ecommerce-engine.js?v=16'));
+  assert.match(adminHtml, /js\/ecommerce-engine\.js\?v=\d+/);
   assert.ok(!/erpnext/i.test(adminHtml), 'admin.html must not reference ERPNext');
   assert.ok(!/erpnext/i.test(adminJs), 'admin.js must not reference ERPNext');
   assert.ok(!/erpnext/i.test(fsRules), 'firestore.rules must not reference ERPNext');
@@ -266,7 +267,7 @@ test('Firestore rules, Storage rules, storefront, admin panel, and service worke
   assert.ok(!adminJs.includes('Bhushan Computer'));
 
   // Service worker excludes authenticated routes and bumps cache
-  assert.ok(swJs.includes("const CACHE_NAME = 'yida-store-v4';"));
+  assert.match(swJs, /const CACHE_NAME = 'yida-store-v\d+';/);
   assert.ok(swJs.includes("pathname.startsWith('/account')"));
   assert.ok(swJs.includes("pathname.startsWith('/checkout')"));
 

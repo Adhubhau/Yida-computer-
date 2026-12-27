@@ -236,7 +236,14 @@ Deno.serve(async (req: Request) => {
         quotaAllowed = Boolean((quota as { allowed?: boolean }).allowed);
         quotaReason = String((quota as { reason?: string }).reason || '');
       } else {
-        console.warn('AI quota RPC unavailable, using fallback limiter:', quotaErr?.message || 'unknown');
+        console.error('AI quota RPC error:', quotaErr?.message || 'unknown');
+        const allowFallback = (Deno.env.get('AI_ALLOW_MEMORY_LIMITER_FALLBACK') || '').toLowerCase() === 'true';
+        if (!allowFallback) {
+          return new Response(
+            JSON.stringify({ error: 'Yida Expert quota check is temporarily unavailable. Please try again shortly.' }),
+            { status: 503, headers: CORS_HEADERS },
+          );
+        }
         quotaAllowed = checkFallbackRateLimit(subjectKey);
       }
     } else {
@@ -494,6 +501,7 @@ Return strictly JSON matching:
               'x-goog-api-key': geminiKey,
             },
             body: payload,
+            signal: AbortSignal.timeout(12000),
           });
           geminiStatus = gRes.status;
           if (!gRes.ok) {

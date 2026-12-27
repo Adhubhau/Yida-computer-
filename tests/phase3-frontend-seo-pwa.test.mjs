@@ -139,11 +139,11 @@ test('SEO metadata, canonical URL, OG/Twitter tags, ComputerStore JSON-LD with G
   ]);
 
   // Canonical + OG + Twitter tags
-  assert.ok(indexHtml.includes('<link rel="canonical" href="https://yidacomputers.netlify.app/">'));
-  assert.ok(indexHtml.includes('property="og:url" content="https://yidacomputers.netlify.app/"'));
-  assert.ok(indexHtml.includes('property="og:image" content="https://yidacomputers.netlify.app/og.png"'));
+  assert.ok(indexHtml.includes('<link rel="canonical" href="https://yidacomputers.cloud.run/">'));
+  assert.ok(indexHtml.includes('property="og:url" content="https://yidacomputers.cloud.run/"'));
+  assert.ok(indexHtml.includes('property="og:image" content="https://yidacomputers.cloud.run/og.png"'));
   assert.ok(indexHtml.includes('name="twitter:card" content="summary_large_image"'));
-  assert.ok(indexHtml.includes('name="twitter:image" content="https://yidacomputers.netlify.app/og.png"'));
+  assert.ok(indexHtml.includes('name="twitter:image" content="https://yidacomputers.cloud.run/og.png"'));
   assert.ok(indexHtml.includes('rel="apple-touch-icon"'));
 
   // Valid JSON-LD ComputerStore block with official business identity & contactPoints
@@ -155,7 +155,7 @@ test('SEO metadata, canonical URL, OG/Twitter tags, ComputerStore JSON-LD with G
   assert.equal(ld.legalName, 'Intus Infotech');
   assert.equal(ld.taxID, '27ADEPW8378E1ZY');
   assert.equal(ld.telephone, '+91-9921949444');
-  assert.equal(ld.url, 'https://yidacomputers.netlify.app/');
+  assert.equal(ld.url, 'https://yidacomputers.cloud.run/');
   assert.ok(Array.isArray(ld.contactPoint) && ld.contactPoint.length === 2);
   assert.ok(ld.contactPoint.some((c) => c.contactType === 'sales' && c.telephone === '+91-9921949444'));
   assert.ok(ld.contactPoint.some((c) => c.contactType === 'technical support' && c.telephone === '+91-9607949444'));
@@ -171,21 +171,23 @@ test('SEO metadata, canonical URL, OG/Twitter tags, ComputerStore JSON-LD with G
   assert.ok(manifest.icons.some((i) => i.sizes === '512x512' && i.purpose === 'any'));
   assert.ok(manifest.icons.some((i) => i.sizes === '512x512' && i.purpose === 'maskable'));
 
-  // Service worker must never cache /admin or /api, and SHELL_ASSETS query versions must match index.html (W-1)
+  // Service worker must never cache /admin, /account, /checkout, or /api, and SHELL_ASSETS versions must match index.html
   assert.ok(swJs.includes("pathname.startsWith('/admin')"));
   assert.ok(swJs.includes("pathname.startsWith('/api/')"));
-  assert.ok(swJs.includes("const CACHE_NAME = 'yida-store-v4';"), 'sw.js CACHE_NAME must be bumped to yida-store-v4');
-  for (const asset of [
-    'css/store.css?v=16',
-    'data/seed.js?v=16',
-    'js/ecommerce-engine.js?v=16',
-    'js/ai-assistant-engine.js?v=16',
-    'js/firebase-client.js?v=16',
-    'js/store.js?v=16',
-    'js/app.js?v=16',
+  assert.match(swJs, /const CACHE_NAME = 'yida-store-v\d+';/, 'sw.js CACHE_NAME must follow yida-store-vN convention');
+  for (const assetPath of [
+    'css/store.css',
+    'data/seed.js',
+    'js/ecommerce-engine.js',
+    'js/ai-assistant-engine.js',
+    'js/supabase-adapter.js',
+    'js/store.js',
+    'js/app.js',
   ]) {
-    assert.ok(swJs.includes(`/${asset}`), `sw.js SHELL_ASSETS must include /${asset}`);
-    assert.ok(indexHtml.includes(asset), `index.html must reference ${asset}`);
+    const escaped = assetPath.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const htmlMatch = indexHtml.match(new RegExp(`${escaped}\\?v=(\\d+)`));
+    assert.ok(htmlMatch, `index.html must reference ${assetPath}?v=N`);
+    assert.ok(swJs.includes(`/${assetPath}?v=${htmlMatch[1]}`), `sw.js SHELL_ASSETS must include /${assetPath}?v=${htmlMatch[1]}`);
   }
 
   // Real PNG files (check PNG magic bytes on every generated brand asset)

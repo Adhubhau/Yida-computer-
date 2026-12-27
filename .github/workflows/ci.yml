@@ -40,5 +40,5 @@ jobs:
           node --check js/admin.js
           node --check js/app.js
 
-      - name: Run security and audit unit tests
-        run: node --test tests/deep-audit-security.test.mjs tests/ai-assistant.test.mjs tests/supabase-client.test.mjs tests/phase2-catalog.test.mjs
+      - name: Run full test suite (npm test)
+        run: npm test

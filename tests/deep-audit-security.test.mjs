@@ -111,6 +111,52 @@ test('package.json build script checks js/supabase-adapter.js and CI workflow ex
 
   const ci = read('.github/workflows/ci.yml');
   assert.match(ci, /node --check js\/supabase-adapter\.js/);
-  assert.match(ci, /deep-audit-security\.test\.mjs/);
+  assert.match(ci, /npm test/);
   assert.doesNotMatch(ci, /secrets\./i);
+});
+
+test('Migration 004 fixes Refund Pending CHECK constraints, storage object existence check, state machine, and AI quota cleanup', () => {
+  const m4 = read('supabase/migrations/004_constraints_proof_existence_state_machine.sql');
+  assert.match(m4, /orders_payment_status_check[\s\S]*?'Refund Pending'/i);
+  assert.match(m4, /payments_status_check[\s\S]*?'Refund Pending'/i);
+  assert.match(m4, /order_tracking_payment_status_check[\s\S]*?'Refund Pending'/i);
+  assert.match(m4, /from\s+storage\.objects/i);
+  assert.match(m4, /bucket_id\s*=\s*'payment-proofs'/i);
+  assert.match(m4, /jpg\|jpeg\|png\|webp/i);
+  assert.match(m4, /admin_verify_payment/i);
+  assert.match(m4, /admin_update_order/i);
+  assert.match(m4, /cleanup_old_ai_usage_limits/i);
+  assert.match(m4, /window_date\s*<\s*v_today/i);
+
+  const schema = read('supabase/schema.sql');
+  assert.match(schema, /payment_status text not null default 'Pending' check \(payment_status in \(\s*'Pending', 'Submitted', 'Verified', 'Rejected', 'Refund Pending', 'Refunded'/i);
+  assert.match(schema, /status text not null default 'Pending' check \(status in \('Pending', 'Submitted', 'Verified', 'Rejected', 'Refund Pending', 'Refunded'\)\)/i);
+  assert.match(schema, /payment_status text not null check \(payment_status in \('Pending', 'Submitted', 'Verified', 'Rejected', 'Refund Pending', 'Refunded'\)\)/i);
+});
+
+test('server.js exposes /api/health, verifies JWT on /api/ai/recommend, and ai-advisor fails closed on quota RPC error', () => {
+  const srv = read('server.js');
+  assert.match(srv, /app\.get\('\/api\/health'/);
+  assert.match(srv, /verifySupabaseJwt/);
+  assert.match(srv, /AbortSignal\.timeout/);
+  assert.match(srv, /SERVER_AI_REQUIRE_AUTH/);
+
+  const ts = read('supabase/functions/ai-advisor/index.ts');
+  assert.match(ts, /status:\s*503/);
+  assert.match(ts, /AbortSignal\.timeout\(12000\)/);
+});
+
+test('ecommerce-engine order/payment state machine allows Refund Pending -> Refunded and blocks invalid jumps', async () => {
+  const ec = await import('../js/ecommerce-engine.js');
+  assert.ok(ec.ORDER_STATUSES.includes('Refund Pending'));
+  assert.ok(ec.PAYMENT_STATUSES.includes('Refund Pending'));
+  assert.equal(ec.canTransitionOrderStatus('Cancelled', 'Refund Pending'), true);
+  assert.equal(ec.canTransitionOrderStatus('Cancelled', 'Refunded'), true);
+  assert.equal(ec.canTransitionOrderStatus('Refund Pending', 'Refunded'), true);
+  assert.equal(ec.canTransitionOrderStatus('Cancelled', 'Shipped'), false);
+  assert.equal(ec.canTransitionOrderStatus('Refunded', 'Confirmed'), false);
+  assert.equal(ec.canTransitionPaymentStatus('Verified', 'Refund Pending'), true);
+  assert.equal(ec.canTransitionPaymentStatus('Refund Pending', 'Refunded'), true);
+  assert.equal(ec.canTransitionPaymentStatus('Pending', 'Refunded'), false);
+  assert.equal(ec.canTransitionPaymentStatus('Refunded', 'Verified'), false);
 });
