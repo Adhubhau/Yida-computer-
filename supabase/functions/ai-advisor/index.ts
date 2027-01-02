@@ -4,6 +4,8 @@
 import { createClient } from 'npm:@supabase/supabase-js@2';
 
 const DEFAULT_ALLOWED_ORIGINS = [
+  'https://yidacomputers.in',
+  'https://www.yidacomputers.in',
   'https://yidacomputers.cloud.run',
   'https://yida-computers-1038590952192.asia-southeast1.run.app',
   'http://localhost:3000',

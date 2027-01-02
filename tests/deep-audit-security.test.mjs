@@ -62,7 +62,7 @@ test('ai-advisor Edge Function enforces strict CORS allowlist, payload cap, JWT 
   const ts = read('supabase/functions/ai-advisor/index.ts');
   assert.doesNotMatch(ts, /'Access-Control-Allow-Origin':\s*'\*'/);
   assert.match(ts, /ALLOWED_ORIGINS/);
-  assert.match(ts, /https:\/\/yidacomputers\.cloud\.run/);
+  assert.match(ts, /https:\/\/yidacomputers\.in/);
   assert.match(ts, /MAX_BODY_BYTES/);
   assert.match(ts, /status:\s*413/);
   assert.match(ts, /supabase\.auth\.getUser\(token\)/);
@@ -96,11 +96,11 @@ test('Frontend clears account storage on logout and sends Authorization header t
   assert.match(adapter, /valid_from/);
 });
 
-test('SEO metadata uses verified production domain yidacomputers.cloud.run with zero old netlify.app links', () => {
+test('SEO metadata uses verified production domain yidacomputers.in with zero old netlify.app links', () => {
   for (const file of ['index.html', 'robots.txt', 'sitemap.xml']) {
     const content = read(file);
     assert.doesNotMatch(content, /yidacomputers\.netlify\.app/i, `${file} still references netlify.app`);
-    assert.match(content, /https:\/\/yidacomputers\.cloud\.run\//i, `${file} missing production domain`);
+    assert.match(content, /https:\/\/yidacomputers\.in\//i, `${file} missing production domain`);
   }
 });
 

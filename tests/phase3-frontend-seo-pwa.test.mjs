@@ -139,11 +139,11 @@ test('SEO metadata, canonical URL, OG/Twitter tags, ComputerStore JSON-LD with G
   ]);
 
   // Canonical + OG + Twitter tags
-  assert.ok(indexHtml.includes('<link rel="canonical" href="https://yidacomputers.cloud.run/">'));
-  assert.ok(indexHtml.includes('property="og:url" content="https://yidacomputers.cloud.run/"'));
-  assert.ok(indexHtml.includes('property="og:image" content="https://yidacomputers.cloud.run/og.png"'));
+  assert.ok(indexHtml.includes('<link rel="canonical" href="https://yidacomputers.in/">'));
+  assert.ok(indexHtml.includes('property="og:url" content="https://yidacomputers.in/"'));
+  assert.ok(indexHtml.includes('property="og:image" content="https://yidacomputers.in/og.png"'));
   assert.ok(indexHtml.includes('name="twitter:card" content="summary_large_image"'));
-  assert.ok(indexHtml.includes('name="twitter:image" content="https://yidacomputers.cloud.run/og.png"'));
+  assert.ok(indexHtml.includes('name="twitter:image" content="https://yidacomputers.in/og.png"'));
   assert.ok(indexHtml.includes('rel="apple-touch-icon"'));
 
   // Valid JSON-LD ComputerStore block with official business identity & contactPoints
@@ -155,7 +155,7 @@ test('SEO metadata, canonical URL, OG/Twitter tags, ComputerStore JSON-LD with G
   assert.equal(ld.legalName, 'Intus Infotech');
   assert.equal(ld.taxID, '27ADEPW8378E1ZY');
   assert.equal(ld.telephone, '+91-9921949444');
-  assert.equal(ld.url, 'https://yidacomputers.cloud.run/');
+  assert.equal(ld.url, 'https://yidacomputers.in/');
   assert.ok(Array.isArray(ld.contactPoint) && ld.contactPoint.length === 2);
   assert.ok(ld.contactPoint.some((c) => c.contactType === 'sales' && c.telephone === '+91-9921949444'));
   assert.ok(ld.contactPoint.some((c) => c.contactType === 'technical support' && c.telephone === '+91-9607949444'));
