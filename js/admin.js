@@ -283,6 +283,31 @@
     }
   }
 
+  function isLcSoundOn() {
+    try { return localStorage.getItem('yida_admin_lc_sound') !== 'off'; } catch { return true; }
+  }
+
+  function playLcChime() {
+    if (!isLcSoundOn()) return;
+    try {
+      const Ctx = window.AudioContext || window.webkitAudioContext;
+      if (!Ctx) return;
+      const ctx = new Ctx();
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(660, ctx.currentTime);
+      osc.frequency.exponentialRampToValueAtTime(880, ctx.currentTime + 0.09);
+      gain.gain.setValueAtTime(0.06, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.22);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start();
+      osc.stop(ctx.currentTime + 0.24);
+      setTimeout(() => { try { ctx.close(); } catch {} }, 320);
+    } catch {}
+  }
+
   function startLiveChatAlerts() {
     teardownLiveChat();
     if (!Store.subscribeAdminLiveChat) return;
@@ -292,6 +317,7 @@
       const row = payload?.new || null;
       if (kind === 'msg' && row?.sender_type === 'customer' && (view !== 'livechat' || row.conversation_id !== lcActiveId)) {
         toast('New Live Chat message from customer', false, true);
+        playLcChime();
       }
       if (kind === 'conv' || kind === 'msg') {
         await ensureLiveChatLoaded(true);
@@ -2625,11 +2651,15 @@
       const msgsHtml = lcMsgsLoading
         ? '<div class="lc-empty">Loading conversation history…</div>'
         : (lcMsgs.length
-          ? lcMsgs.map((msg) => `<div class="lc-msg ${esc(msg.senderType || 'customer')}">
-              <div class="lc-msg-meta"><span>${esc(lcSenderLabel(msg.senderType))}</span><span>·</span><span>${esc(fmtChatTime(msg.createdAt))}</span></div>
-              <div>${esc(msg.message)}</div>
-            </div>`).join('')
+          ? lcMsgs.map((msg) => `<div class="lc-msg ${esc(msg.senderType || 'customer')}"><div class="lc-msg-meta"><span>${esc(lcSenderLabel(msg.senderType))}</span><span>·</span><span>${esc(fmtChatTime(msg.createdAt))}</span></div><div class="lc-msg-text">${esc(msg.message)}</div></div>`).join('')
           : '<div class="lc-empty">No messages in this thread yet.</div>');
+
+      const quickReplies = [
+        ['Stock available ✅', 'Ho, ha model stock madhe available aahe!'],
+        ['Best offer & call 📞', 'Best offer sathi call/WhatsApp kara: 9921949444'],
+        ['UPI QR / Payment', 'UPI QR / order payment checkout page vr available aahe.'],
+        ['Shop timing 🕒', 'Shop timing: Mon–Sat 10 AM to 8 PM. Yida Computers.'],
+      ];
 
       threadHtml = `
         <div class="lc-thread-head">
@@ -2648,19 +2678,21 @@
         </div>
         <div class="lc-notice ${noticeCls}">
           <span>${esc(noticeText)}</span>
-          <span style="opacity:.78">Privacy mask: Customer never sees AI vs Owner</span>
+          <span style="opacity:.78">Privacy mask ON</span>
         </div>
         <div class="lc-msgs" id="lcMsgsList">${msgsHtml}</div>
+        <div class="lc-quick-row">${quickReplies.map(([lbl, txt]) => `<button type="button" class="lc-qchip" data-lcquick="${esc(txt)}">${esc(lbl)}</button>`).join('')}</div>
         <form class="lc-composer" id="lcReplyForm">
-          <textarea id="lcReplyInput" rows="1" maxlength="2000" placeholder="Reply as Yida Expert (sending auto-switches to HUMAN_ACTIVE)…"${lcBusy ? ' disabled' : ''}></textarea>
+          <textarea id="lcReplyInput" rows="1" maxlength="2000" placeholder="Type reply here (Enter to send — auto-stops AI)…"${lcBusy ? ' disabled' : ''}></textarea>
           <button type="submit" class="btn btn-primary" id="lcSendBtn"${lcBusy ? ' disabled' : ''}>Send</button>
         </form>`;
     }
 
+    const soundOn = isLcSoundOn();
     m.innerHTML = top(
       'Live Chat Inbox',
       `${lcConvs.length} conversation(s)${unreadTotal > 0 ? ` · ${unreadTotal} unread` : ''} · Seamless AI & Owner handover`,
-      `<button type="button" class="btn btn-sm" id="lcRefreshBtn">Refresh</button>`,
+      `<button type="button" class="btn btn-sm lc-sound-btn${soundOn ? ' on' : ''}" id="lcSoundToggleBtn">${soundOn ? 'Sound ON' : 'Sound OFF'}</button><button type="button" class="btn btn-sm" id="lcRefreshBtn">Refresh</button>`,
     ) + `
       <div class="lc-shell${lcMobThreadOpen && active ? ' mob-thread' : ''}">
         <div class="lc-sidebar">
@@ -2682,6 +2714,20 @@
 
     const msgsEl = $('#lcMsgsList', m);
     if (msgsEl) msgsEl.scrollTop = msgsEl.scrollHeight;
+
+    $('#lcSoundToggleBtn', m)?.addEventListener('click', () => {
+      const next = !isLcSoundOn();
+      try { localStorage.setItem('yida_admin_lc_sound', next ? 'on' : 'off'); } catch {}
+      if (next) playLcChime();
+      renderLiveChat(m);
+    });
+
+    $$('[data-lcquick]', m).forEach((chip) => chip.addEventListener('click', () => {
+      const box = $('#lcReplyInput', m);
+      if (!box || box.disabled) return;
+      box.value = chip.dataset.lcquick || '';
+      box.focus();
+    }));
 
     $('#lcRefreshBtn', m)?.addEventListener('click', async () => {
       await ensureLiveChatLoaded(true);
