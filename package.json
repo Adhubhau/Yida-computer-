@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "test": "node --test tests/repair1-security.test.mjs tests/phase2-catalog.test.mjs tests/phase3-frontend-seo-pwa.test.mjs tests/ecommerce.test.mjs tests/ai-assistant.test.mjs tests/supabase-client.test.mjs tests/deep-audit-security.test.mjs",
+    "test": "node --test tests/repair1-security.test.mjs tests/phase2-catalog.test.mjs tests/phase3-frontend-seo-pwa.test.mjs tests/ecommerce.test.mjs tests/ai-assistant.test.mjs tests/supabase-client.test.mjs tests/deep-audit-security.test.mjs tests/live-chat-handover.test.mjs",
     "test:emulator": "firebase emulators:exec --only firestore,storage \"node --test tests/firestore-rules.emulator.test.mjs\"",
     "build": "node --check server.js && node --check scripts/build-public.mjs && node --check sw.js && node --check js/image-validation.js && node --check js/bulk-import-engine.js && node --check js/ecommerce-engine.js && node --check js/ai-assistant-engine.js && node --check js/supabase-client.js && node --check js/supabase-adapter.js && node --check js/firebase-client.js && node --check js/store.js && node --check js/admin.js && node --check js/app.js && node scripts/build-public.mjs",
     "lint": "npm run build && npx eslint firestore.rules"

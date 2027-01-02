@@ -1927,6 +1927,7 @@
         Store.logout().then(() => {
           custProfile = null; custSyncedUid = ''; custSyncPromise = null; custOrders = []; custTickets = [];
           cart = []; wish = [];
+          teardownYeLiveChat();
           try { yeMessages = [defaultWelcomeMsg()]; } catch { yeMessages = []; }
           try {
             ['yida_cart', 'atoz_cart', 'yida_wish', 'yida_cust', 'atoz_cust'].forEach((k) => localStorage.removeItem(k));
@@ -2151,7 +2152,7 @@
       saveYeMessages();
       if (yeFiltersOpen) renderYeFilters();
       renderAiModal();
-      setYeBadge('Online · Shopping Assistant');
+      setYeBadge('Online · Yida Computers Support');
     });
     $('#yeComposer')?.addEventListener('submit', (ev) => {
       ev.preventDefault();
@@ -2292,6 +2293,80 @@
       });
     }));
   }
+  let yeConvId = '';
+  let yeUnsubChat = null;
+  let yeSyncBusy = false;
+
+  function teardownYeLiveChat() {
+    if (yeUnsubChat) {
+      try { yeUnsubChat(); } catch {}
+      yeUnsubChat = null;
+    }
+    yeConvId = '';
+  }
+
+  async function syncYeLiveMessages() {
+    if (!yeConvId || yeSyncBusy || !Store.currentUser?.()) return;
+    yeSyncBusy = true;
+    try {
+      const res = await Store.getCustomerChatMessages(yeConvId);
+      const list = Array.isArray(res?.messages) ? res.messages : [];
+      if (!list.length) return;
+      // Preserve product cards attached to matching assistant replies in current session
+      const cardCache = new Map();
+      for (const m of yeMessages) {
+        if (m.role === 'bot' && Array.isArray(m.recommendations) && m.recommendations.length && m.text) {
+          cardCache.set(String(m.text).slice(0, 120), {
+            recommendations: m.recommendations,
+            followUpPrompts: m.followUpPrompts || [],
+            warn: Boolean(m.warn),
+          });
+        }
+      }
+      yeMessages = list.slice(-40).map((m) => {
+        const role = m.sender === 'customer' ? 'user' : 'bot';
+        const cached = role === 'bot' ? cardCache.get(String(m.message || '').slice(0, 120)) : null;
+        return {
+          id: m.id,
+          role,
+          text: m.message,
+          at: m.createdAt || '',
+          recommendations: cached ? cached.recommendations : [],
+          followUpPrompts: cached ? cached.followUpPrompts : [],
+          warn: cached ? cached.warn : false,
+        };
+      });
+      saveYeMessages();
+      if (!$('#aiModal')?.hidden) renderAiModal();
+    } catch {
+      // Keep current view silently if offline
+    } finally {
+      yeSyncBusy = false;
+    }
+  }
+
+  async function ensureYeLiveChat() {
+    const user = Store.currentUser ? Store.currentUser() : null;
+    if (!user || !Store.startOrGetChatConversation) return '';
+    if (yeConvId) return yeConvId;
+    try {
+      const conv = await Store.startOrGetChatConversation({
+        customerName: custProfile?.name || user.displayName || '',
+        customerPhone: custProfile?.phone || '',
+      });
+      if (!conv?.id) return '';
+      yeConvId = conv.id;
+      if (yeUnsubChat) { try { yeUnsubChat(); } catch {} }
+      yeUnsubChat = Store.subscribeCustomerChat(yeConvId, () => {
+        syncYeLiveMessages();
+      });
+      await syncYeLiveMessages();
+      return yeConvId;
+    } catch {
+      return '';
+    }
+  }
+
   async function runAiQuery() {
     const eng = AI_ENG();
     if (!eng || !D || aiState.loading) return;
@@ -2309,7 +2384,10 @@
       .slice(-6)
       .map((m) => ({ role: m.role, text: String(m.text || '').slice(0, 260) }));
 
-    yeMessages.push({ role: 'user', text: displayQuery });
+    const clientMsgId = 'c_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+    const replyClientId = 'a_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 7);
+
+    yeMessages.push({ role: 'user', text: displayQuery, at: new Date().toISOString() });
     saveYeMessages();
     aiState.loading = true;
     aiState.error = '';
@@ -2325,6 +2403,21 @@
     };
     const edgeUrl = Store.aiAdvisorUrl || '';
     try {
+      const user = Store.currentUser ? Store.currentUser() : null;
+      let activeConvId = '';
+      if (user) {
+        activeConvId = await ensureYeLiveChat();
+        if (activeConvId && Store.sendCustomerChatMessage) {
+          await Store.sendCustomerChatMessage({
+            conversationId: activeConvId,
+            message: displayQuery,
+            clientMsgId,
+            customerName: custProfile?.name || user.displayName || '',
+            customerPhone: custProfile?.phone || '',
+          }).catch(() => {});
+        }
+      }
+
       if (!edgeUrl) throw new Error('local');
       const token = Store.getAccessToken ? await Store.getAccessToken() : '';
       const headers = { 'Content-Type': 'application/json' };
@@ -2332,14 +2425,19 @@
       const resp = await fetch(edgeUrl, {
         method: 'POST',
         headers,
-        body: JSON.stringify({ query: rawQuery || displayQuery, prefs, history }),
+        body: JSON.stringify({
+          query: rawQuery || displayQuery,
+          prefs,
+          history,
+          ...(activeConvId ? { conversationId: activeConvId, replyClientId } : {}),
+        }),
       });
       if (resp.status === 401) {
         const local = eng.recommendProducts(liveCatalog, rawQuery || displayQuery, prefs, 3);
         aiState.result = local;
         yeMessages.push({
           role: 'bot',
-          text: 'Sign in for full AI advice from Yida Expert! Meanwhile, here are live in-stock catalog matches:',
+          text: 'Sign in for full support from Yida Expert! Meanwhile, here are live in-stock catalog matches:',
           recommendations: local.recommendations || [],
           followUpPrompts: ['Compare top 2 options', 'Gaming laptop under ₹80,000', 'Video editing PC'],
           warn: true,
@@ -2359,6 +2457,11 @@
       }
       if (!resp.ok) throw new Error('fallback');
       const data = await resp.json();
+      // Backend-enforced handover: when HUMAN_ACTIVE or CLOSED, silently skip AI reply.
+      // Owner's reply arrives via Supabase Realtime as "Yida Expert".
+      if (data && data.skipped === true) {
+        return;
+      }
       if (!data || !Array.isArray(data.recommendations)) throw new Error('fallback');
       aiState.result = data;
       yeMessages.push({

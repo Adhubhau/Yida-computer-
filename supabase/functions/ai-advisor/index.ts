@@ -267,9 +267,13 @@ Deno.serve(async (req: Request) => {
     }
 
     const query = typeof body.query === 'string' ? body.query.trim().slice(0, 400) : '';
+    const conversationId = typeof body.conversationId === 'string' && /^[0-9a-f-]{36}$/i.test(body.conversationId.trim())
+      ? body.conversationId.trim()
+      : '';
+    const replyDedupId = typeof body.replyClientId === 'string' ? body.replyClientId.trim().slice(0, 80) : '';
     const prefsIn = body.prefs && typeof body.prefs === 'object' ? (body.prefs as Record<string, unknown>) : {};
     const rawHistory = Array.isArray(body.history) ? body.history.slice(-6) : [];
-    const history = rawHistory
+    let history = rawHistory
       .filter((m: unknown) => m && typeof m === 'object' && typeof (m as { text?: unknown }).text === 'string')
       .map((m: unknown) => ({
         role: (m as { role?: string }).role === 'bot' ? 'assistant' : 'user',
@@ -278,19 +282,80 @@ Deno.serve(async (req: Request) => {
       .filter((m: { text: string }) => m.text.length > 0);
     const q = query.toLowerCase();
 
+    // Backend-enforced AI <-> Human handover lock:
+    // Verify conversation belongs to caller & is strictly AI_ACTIVE before ANY Gemini call.
+    // Returns neutral { skipped: true } so customer never sees whether AI or Human is active.
+    let expectedModeVersion: number | null = null;
+    const adminClientForChat = (conversationId && supabaseService)
+      ? createClient(supabaseUrl, supabaseService)
+      : null;
+
+    if (conversationId && adminClientForChat) {
+      const { data: conv, error: convErr } = await adminClientForChat
+        .from('chat_conversations')
+        .select('id,customer_id,chat_mode,status,mode_version')
+        .eq('id', conversationId)
+        .maybeSingle();
+
+      if (convErr || !conv || conv.customer_id !== userId) {
+        return new Response(JSON.stringify({ error: 'Conversation not found.' }), { status: 404, headers: CORS_HEADERS });
+      }
+      if (conv.chat_mode !== 'AI_ACTIVE' || conv.status !== 'open') {
+        return new Response(JSON.stringify({
+          skipped: true,
+          showProducts: false,
+          recommendations: [],
+        }), { headers: CORS_HEADERS });
+      }
+      expectedModeVersion = Number(conv.mode_version);
+
+      // Load full recent history from DB (including previous human owner replies for seamless Resume AI)
+      const { data: dbMsgs } = await adminClientForChat
+        .from('chat_messages')
+        .select('sender_type,message')
+        .eq('conversation_id', conversationId)
+        .order('created_at', { ascending: false })
+        .limit(10);
+      if (Array.isArray(dbMsgs) && dbMsgs.length > 0) {
+        history = dbMsgs.reverse().map((m: { sender_type: string; message: string }) => ({
+          role: m.sender_type === 'customer' ? 'user' : 'assistant',
+          text: String(m.message || '').trim().slice(0, 320),
+        })).filter((m) => m.text.length > 0);
+      }
+    }
+
+    const persistAiReply = async (msgText: string): Promise<boolean> => {
+      if (!conversationId || !adminClientForChat) return true;
+      const { data: saveRes, error: saveErr } = await adminClientForChat.rpc('save_ai_chat_reply', {
+        p_conversation_id: conversationId,
+        p_expected_mode_version: expectedModeVersion,
+        p_message: msgText.slice(0, 2000),
+        p_client_msg_id: replyDedupId || `ai-${Date.now().toString(36)}`,
+      });
+      if (saveErr || !saveRes || !(saveRes as { saved?: boolean }).saved) {
+        return false;
+      }
+      return true;
+    };
+
     // Friendly instant reply for pure greetings / thank-you messages
     const isGreeting = /^(hi+|hello+|hey+|namaskar|namaste|good\s*(morning|afternoon|evening)|hii+|yo+|sup)\b[!.\s]*$/i.test(query);
     const isThanks = /^(thanks?|thank\s*you|dhanyawad|thx|ok+|okay|nice|great|cool)\b[!.\s]*$/i.test(query);
     if ((isGreeting || isThanks) && !prefsIn.useCase && !prefsIn.budgetMax && !prefsIn.category && !prefsIn.brand) {
+      const greetingText = isThanks
+        ? 'You’re welcome! Need help comparing any other laptop, PC, or custom build? Just ask Yida Expert anytime — or tap WhatsApp to talk with Sales!'
+        : 'Namaskar! I’m Yida Expert. Tell me what you need (coding, video editing, gaming, college, or office) and your budget — in Marathi, Hinglish, or English!';
+      const saved = await persistAiReply(greetingText);
+      if (!saved) {
+        return new Response(JSON.stringify({ skipped: true, showProducts: false, recommendations: [] }), { headers: CORS_HEADERS });
+      }
       return new Response(JSON.stringify({
         engine: 'chat',
         aiConfigured: Boolean((Deno.env.get('GEMINI_API_KEY') || '').trim()),
         exactMatches: true,
         usedAlternatives: false,
         showProducts: false,
-        summary: isThanks
-          ? 'You’re welcome! Need help comparing any other laptop, PC, or custom build? Just ask Yida Expert anytime — or tap WhatsApp to talk with Sales!'
-          : 'Namaskar! I’m Yida Expert. Tell me what you need (coding, video editing, gaming, college, or office) and your budget — in Marathi, Hinglish, or English!',
+        summary: greetingText,
         recommendations: [],
         followUpPrompts: ['Coding laptop under ₹60,000', 'Video editing PC', 'Gaming laptop under ₹80,000'],
       }), { headers: CORS_HEADERS });
@@ -552,6 +617,15 @@ Return strictly JSON matching:
     if (!budgetMax) followUpPrompts.push('Best laptop under ₹50,000');
     if (useCase !== 'video-editing') followUpPrompts.push('PC for video editing');
     if (useCase !== 'gaming') followUpPrompts.push('Gaming laptop under ₹80,000');
+
+    const saved = await persistAiReply(summary);
+    if (!saved) {
+      return new Response(JSON.stringify({
+        skipped: true,
+        showProducts: false,
+        recommendations: [],
+      }), { headers: CORS_HEADERS });
+    }
 
     return new Response(JSON.stringify({
       engine,

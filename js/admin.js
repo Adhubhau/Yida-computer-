@@ -50,6 +50,17 @@
   let supportError = '';
   let supportFilter = 'all';
   let unsubAlerts = null;
+  let lcConvs = [];
+  let lcConvsLoaded = false;
+  let lcConvsError = '';
+  let lcActiveId = '';
+  let lcMsgs = [];
+  let lcMsgsLoading = false;
+  let lcSearch = '';
+  let lcModeFilter = 'all';
+  let lcBusy = false;
+  let lcMobThreadOpen = false;
+  let unsubLiveChat = null;
 
   const EC = () => window.YidaEcommerce || null;
   const slugCls = (s) => String(s || '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
@@ -200,6 +211,17 @@
     supportLoaded = false;
     supportError = '';
     supportFilter = 'all';
+    teardownLiveChat();
+    lcConvs = [];
+    lcConvsLoaded = false;
+    lcConvsError = '';
+    lcActiveId = '';
+    lcMsgs = [];
+    lcMsgsLoading = false;
+    lcSearch = '';
+    lcModeFilter = 'all';
+    lcBusy = false;
+    lcMobThreadOpen = false;
     showAuthScreen('google');
     setAuthError(msg);
   }
@@ -209,6 +231,87 @@
     const el = $('#modeBadge');
     if (!el) return;
     el.innerHTML = `<b>● Supabase Admin Verified</b><br>${esc(u ? u.email : 'Authorized admin')}<br>Live Postgres, Storage &amp; Realtime`;
+  }
+
+  function teardownLiveChat() {
+    if (unsubLiveChat) {
+      try { unsubLiveChat(); } catch {}
+      unsubLiveChat = null;
+    }
+  }
+
+  function lcUnreadTotal() {
+    return lcConvs.reduce((sum, c) => sum + (Number(c.unread) || 0), 0);
+  }
+
+  async function ensureLiveChatLoaded(force = false) {
+    if (lcConvsLoaded && !force) return lcConvs;
+    if (!Store.loadAllChatConversations) {
+      lcConvs = [];
+      lcConvsError = 'Live Chat adapter is not ready yet.';
+      lcConvsLoaded = true;
+      return lcConvs;
+    }
+    try {
+      lcConvs = await Store.loadAllChatConversations();
+      lcConvsError = '';
+      lcConvsLoaded = true;
+    } catch (err) {
+      lcConvsError = err?.message || 'Could not load Live Chat conversations.';
+      lcConvsLoaded = true;
+    }
+    return lcConvs;
+  }
+
+  async function loadLcMessages(convId, markRead = true) {
+    if (!convId || !Store.loadAdminChatMessages) { lcMsgs = []; return; }
+    lcMsgsLoading = true;
+    try {
+      lcMsgs = await Store.loadAdminChatMessages(convId);
+      if (markRead && Store.adminMarkChatRead) {
+        const target = lcConvs.find((c) => c.id === convId);
+        if (target && target.unread > 0) {
+          target.unread = 0;
+          Store.adminMarkChatRead(convId).catch(() => {});
+          renderNav();
+        }
+      }
+    } catch (err) {
+      toast(err?.message || 'Could not load messages.', true);
+    } finally {
+      lcMsgsLoading = false;
+    }
+  }
+
+  function startLiveChatAlerts() {
+    teardownLiveChat();
+    if (!Store.subscribeAdminLiveChat) return;
+    // Load initial unread count quietly so the sidebar badge stays accurate.
+    ensureLiveChatLoaded(true).then(() => { if (!$('#appView').hidden) renderNav(); });
+    unsubLiveChat = Store.subscribeAdminLiveChat(async (kind, payload) => {
+      const row = payload?.new || null;
+      if (kind === 'msg' && row?.sender_type === 'customer' && (view !== 'livechat' || row.conversation_id !== lcActiveId)) {
+        toast('New Live Chat message from customer', false, true);
+      }
+      if (kind === 'conv' || kind === 'msg') {
+        await ensureLiveChatLoaded(true);
+        renderNav();
+        if (view === 'livechat') {
+          if (kind === 'msg' && row?.conversation_id && row.conversation_id === lcActiveId) {
+            await loadLcMessages(lcActiveId, true);
+          }
+          const activeEl = document.activeElement;
+          const typingInComposer = activeEl && activeEl.id === 'lcReplyInput';
+          const draft = typingInComposer ? activeEl.value : null;
+          render();
+          if (draft !== null && $('#lcReplyInput')) {
+            const box = $('#lcReplyInput');
+            box.value = draft;
+            box.focus();
+          }
+        }
+      }
+    });
   }
 
   function startAdminAlerts() {
@@ -236,6 +339,7 @@
     $('#loginView').hidden = true;
     $('#appView').hidden = false;
     startAdminAlerts();
+    startLiveChatAlerts();
     renderNav();
     render();
   }
@@ -281,6 +385,7 @@
 
   async function doLogout() {
     if (unsubAlerts) { try { unsubAlerts(); } catch {} unsubAlerts = null; }
+    teardownLiveChat();
     await Store.logout();
     resetAdminUi('You have been logged out safely.');
   }
@@ -290,6 +395,7 @@
   /* ---------- Navigation ---------- */
   const TABS = [
     ['dashboard', 'Dashboard', 'sparkles'],
+    ['livechat', 'Live Chat', 'wa'],
     ['orders', 'Orders', 'cart'],
     ['payments', 'Payment & QR', 'check'],
     ['products', 'Products & stock', 'laptop'],
@@ -306,7 +412,11 @@
   ];
 
   function renderNav() {
-    const html = TABS.map(([id, name, ic]) => `<button type="button" class="tab${view === id ? ' active' : ''}" data-view="${id}">${icon(ic)} ${name}</button>`).join('');
+    const unread = lcUnreadTotal();
+    const html = TABS.map(([id, name, ic]) => {
+      const badge = (id === 'livechat' && unread > 0) ? `<span class="lc-tab-badge">${unread > 99 ? '99+' : unread}</span>` : '';
+      return `<button type="button" class="tab${view === id ? ' active' : ''}" data-view="${id}">${icon(ic)} ${name}${badge}</button>`;
+    }).join('');
     $('#sideTabs').innerHTML = html;
     $('#mobTabs').innerHTML = html + `<button type="button" class="tab" data-logout>Log out</button>`;
     updateModeBadge();
@@ -331,6 +441,7 @@
     if (!m || !D) return;
     ({
       dashboard: renderDash,
+      livechat: renderLiveChat,
       orders: renderOrders,
       payments: renderPaymentSettings,
       products: renderProducts,
@@ -2433,6 +2544,230 @@
       </div>`;
       ov.addEventListener('click', (ev) => { if (ev.target === ov || ev.target.closest('[data-chclose]')) ov.remove(); });
       document.body.appendChild(ov);
+    });
+  }
+
+  /* ---------- Live Chat Handover Inbox (AI + Human) ---------- */
+  function fmtChatTime(ts) {
+    if (!ts) return '';
+    const d = new Date(ts);
+    if (Number.isNaN(d.getTime())) return '';
+    const now = new Date();
+    const sameDay = d.toDateString() === now.toDateString();
+    return sameDay
+      ? d.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' })
+      : d.toLocaleDateString('en-IN', { day: '2-digit', month: 'short' });
+  }
+
+  function lcModeLabel(mode) {
+    if (mode === 'HUMAN_ACTIVE') return 'HUMAN ACTIVE';
+    if (mode === 'CLOSED') return 'CLOSED';
+    return 'AI ACTIVE';
+  }
+
+  function lcSenderLabel(st) {
+    if (st === 'admin') return 'Owner (You)';
+    if (st === 'ai') return 'Yida Expert (AI)';
+    return 'Customer';
+  }
+
+  async function renderLiveChat(m) {
+    if (!lcConvsLoaded) {
+      m.innerHTML = top('Live Chat Inbox', 'Monitor Yida Expert chats, take over seamlessly, or resume AI anytime.') + '<div class="panel"><p class="hint">Loading live conversations…</p></div>';
+      await ensureLiveChatLoaded();
+      if (view !== 'livechat') return;
+    }
+
+    const q = lcSearch.trim().toLowerCase();
+    const filtered = lcConvs.filter((c) => {
+      if (lcModeFilter !== 'all' && c.chatMode !== lcModeFilter) return false;
+      if (!q) return true;
+      return [c.customerName, c.customerPhone, c.lastMessagePreview, c.chatMode].some((v) => String(v || '').toLowerCase().includes(q));
+    });
+
+    if (!lcActiveId && filtered.length && window.innerWidth > 900) {
+      lcActiveId = filtered[0].id;
+      await loadLcMessages(lcActiveId, true);
+      if (view !== 'livechat') return;
+    }
+
+    const active = lcConvs.find((c) => c.id === lcActiveId) || null;
+    const mode = active ? active.chatMode : 'AI_ACTIVE';
+    const modeSlug = String(mode || 'AI_ACTIVE').toLowerCase();
+    const unreadTotal = lcUnreadTotal();
+
+    const listHtml = filtered.length
+      ? filtered.map((c) => {
+        const ms = String(c.chatMode || 'AI_ACTIVE').toLowerCase();
+        return `<button type="button" class="lc-conv-item${c.id === lcActiveId ? ' active' : ''}" data-lcconv="${esc(c.id)}">
+          <div class="lc-conv-row">
+            <span class="lc-conv-name">${esc(c.customerName || 'Customer')}</span>
+            <span class="lc-conv-time">${esc(fmtChatTime(c.lastMessageAt))}</span>
+          </div>
+          <div class="lc-conv-prev">${esc(c.lastMessagePreview || 'No messages yet')}</div>
+          <div class="lc-conv-row" style="margin-top:2px">
+            <span class="lc-mode-pill lc-mode-${esc(ms)}">${esc(lcModeLabel(c.chatMode))}</span>
+            ${c.unread > 0 ? `<span class="lc-unread">${c.unread > 99 ? '99+' : c.unread}</span>` : `<span class="lc-conv-time">${esc(c.customerPhone || '')}</span>`}
+          </div>
+        </button>`;
+      }).join('')
+      : `<div class="lc-empty">${lcConvsError ? esc(lcConvsError) : 'No live conversations match this filter.'}</div>`;
+
+    let threadHtml = '<div class="lc-empty">Select a conversation on the left to view full history, take over chat, or reply live.</div>';
+    if (active) {
+      const noticeCls = mode === 'HUMAN_ACTIVE' ? 'human' : (mode === 'CLOSED' ? 'closed' : 'ai');
+      const noticeText = mode === 'HUMAN_ACTIVE'
+        ? 'You have taken over — AI replies are STOPPED on the server.'
+        : (mode === 'CLOSED'
+          ? 'Conversation is closed (history preserved). Click Resume AI or Take Over to reopen.'
+          : 'AI is replying automatically. Click "Take Over Chat" or send a message to jump in.');
+
+      const msgsHtml = lcMsgsLoading
+        ? '<div class="lc-empty">Loading conversation history…</div>'
+        : (lcMsgs.length
+          ? lcMsgs.map((msg) => `<div class="lc-msg ${esc(msg.senderType || 'customer')}">
+              <div class="lc-msg-meta"><span>${esc(lcSenderLabel(msg.senderType))}</span><span>·</span><span>${esc(fmtChatTime(msg.createdAt))}</span></div>
+              <div>${esc(msg.message)}</div>
+            </div>`).join('')
+          : '<div class="lc-empty">No messages in this thread yet.</div>');
+
+      threadHtml = `
+        <div class="lc-thread-head">
+          <div class="lc-head-info">
+            <button type="button" class="btn btn-sm lc-back-btn" id="lcBackBtn">← Back</button>
+            <div style="min-width:0">
+              <h3>${esc(active.customerName || 'Customer')} <span class="lc-mode-pill lc-mode-${esc(modeSlug)}">${esc(lcModeLabel(mode))}</span></h3>
+              <small>${active.customerPhone ? esc(active.customerPhone) : 'No phone provided'} · Customer sees only "Yida Expert"</small>
+            </div>
+          </div>
+          <div class="lc-head-acts">
+            ${mode !== 'HUMAN_ACTIVE' ? `<button type="button" class="btn btn-sm lc-btn-takeover" id="lcTakeOverBtn"${lcBusy ? ' disabled' : ''}>Take Over Chat</button>` : ''}
+            ${mode !== 'AI_ACTIVE' ? `<button type="button" class="btn btn-sm lc-btn-resume" id="lcResumeAiBtn"${lcBusy ? ' disabled' : ''}>Resume AI</button>` : ''}
+            ${mode !== 'CLOSED' ? `<button type="button" class="btn btn-sm" id="lcCloseBtn"${lcBusy ? ' disabled' : ''}>Close</button>` : ''}
+          </div>
+        </div>
+        <div class="lc-notice ${noticeCls}">
+          <span>${esc(noticeText)}</span>
+          <span style="opacity:.78">Privacy mask: Customer never sees AI vs Owner</span>
+        </div>
+        <div class="lc-msgs" id="lcMsgsList">${msgsHtml}</div>
+        <form class="lc-composer" id="lcReplyForm">
+          <textarea id="lcReplyInput" rows="1" maxlength="2000" placeholder="Reply as Yida Expert (sending auto-switches to HUMAN_ACTIVE)…"${lcBusy ? ' disabled' : ''}></textarea>
+          <button type="submit" class="btn btn-primary" id="lcSendBtn"${lcBusy ? ' disabled' : ''}>Send</button>
+        </form>`;
+    }
+
+    m.innerHTML = top(
+      'Live Chat Inbox',
+      `${lcConvs.length} conversation(s)${unreadTotal > 0 ? ` · ${unreadTotal} unread` : ''} · Seamless AI & Owner handover`,
+      `<button type="button" class="btn btn-sm" id="lcRefreshBtn">Refresh</button>`,
+    ) + `
+      <div class="lc-shell${lcMobThreadOpen && active ? ' mob-thread' : ''}">
+        <div class="lc-sidebar">
+          <div class="lc-side-top">
+            <input type="search" id="lcSearchInput" value="${esc(lcSearch)}" placeholder="Search customer, phone, message…" aria-label="Search conversations">
+            <select id="lcModeSelect" aria-label="Filter chat mode">
+              ${[
+                ['all', 'All conversations'],
+                ['AI_ACTIVE', 'AI Active'],
+                ['HUMAN_ACTIVE', 'Human Active (Owner)'],
+                ['CLOSED', 'Closed'],
+              ].map(([val, label]) => `<option value="${val}"${lcModeFilter === val ? ' selected' : ''}>${label}</option>`).join('')}
+            </select>
+          </div>
+          <div class="lc-conv-list">${listHtml}</div>
+        </div>
+        <div class="lc-thread">${threadHtml}</div>
+      </div>`;
+
+    const msgsEl = $('#lcMsgsList', m);
+    if (msgsEl) msgsEl.scrollTop = msgsEl.scrollHeight;
+
+    $('#lcRefreshBtn', m)?.addEventListener('click', async () => {
+      await ensureLiveChatLoaded(true);
+      if (lcActiveId) await loadLcMessages(lcActiveId, true);
+      renderNav();
+      renderLiveChat(m);
+    });
+
+    $('#lcSearchInput', m)?.addEventListener('input', (e) => {
+      lcSearch = e.target.value;
+      const pos = e.target.selectionStart;
+      renderLiveChat(m);
+      const inp = $('#lcSearchInput', m);
+      if (inp) { inp.focus(); if (pos != null) inp.setSelectionRange(pos, pos); }
+    });
+
+    $('#lcModeSelect', m)?.addEventListener('change', (e) => {
+      lcModeFilter = e.target.value;
+      renderLiveChat(m);
+    });
+
+    $('#lcBackBtn', m)?.addEventListener('click', () => {
+      lcMobThreadOpen = false;
+      renderLiveChat(m);
+    });
+
+    $$('[data-lcconv]', m).forEach((btn) => btn.addEventListener('click', async () => {
+      lcActiveId = btn.dataset.lcconv;
+      lcMobThreadOpen = true;
+      await loadLcMessages(lcActiveId, true);
+      renderNav();
+      renderLiveChat(m);
+    }));
+
+    const changeMode = async (nextMode, msg) => {
+      if (!active || lcBusy) return;
+      lcBusy = true;
+      try {
+        await Store.adminSetChatMode(active.id, nextMode);
+        active.chatMode = nextMode;
+        toast(msg, false, true);
+        await ensureLiveChatLoaded(true);
+        await loadLcMessages(active.id, false);
+        renderNav();
+      } catch (err) {
+        handleErr(err);
+      } finally {
+        lcBusy = false;
+        renderLiveChat(m);
+      }
+    };
+
+    $('#lcTakeOverBtn', m)?.addEventListener('click', () => changeMode('HUMAN_ACTIVE', 'Chat taken over — AI stopped'));
+    $('#lcResumeAiBtn', m)?.addEventListener('click', () => changeMode('AI_ACTIVE', 'AI resumed with full history'));
+    $('#lcCloseBtn', m)?.addEventListener('click', () => changeMode('CLOSED', 'Conversation closed'));
+
+    const replyInput = $('#lcReplyInput', m);
+    replyInput?.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter' && !e.shiftKey) {
+        e.preventDefault();
+        $('#lcReplyForm', m)?.requestSubmit();
+      }
+    });
+
+    $('#lcReplyForm', m)?.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      if (!active || lcBusy) return;
+      const text = ($('#lcReplyInput', m)?.value || '').trim();
+      if (!text) return;
+      lcBusy = true;
+      try {
+        const clientMsgId = `adm-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+        await Store.adminSendChatMessage({ conversationId: active.id, message: text, clientMsgId });
+        active.chatMode = 'HUMAN_ACTIVE';
+        active.lastMessagePreview = text.slice(0, 120);
+        active.unread = 0;
+        await ensureLiveChatLoaded(true);
+        await loadLcMessages(active.id, true);
+        renderNav();
+      } catch (err) {
+        handleErr(err);
+      } finally {
+        lcBusy = false;
+        renderLiveChat(m);
+        $('#lcReplyInput', m)?.focus();
+      }
     });
   }
 

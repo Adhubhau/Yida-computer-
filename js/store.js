@@ -291,6 +291,22 @@
     async loadAllSupportRequests() { return reqB().loadAllSupportRequests(); },
     async adminUpdateSupportRequest(payload) { return reqB().adminUpdateSupportRequest(payload); },
     async loadAllCustomers() { return reqB().loadAllCustomers(); },
+
+    /* ---------- Live Chat Handover (AI + Human) ---------- */
+    async startOrGetChatConversation(payload) { return reqB().startOrGetChatConversation(payload); },
+    async getCustomerChatMessages(conversationId) { return reqB().getCustomerChatMessages(conversationId); },
+    async sendCustomerChatMessage(payload) { return reqB().sendCustomerChatMessage(payload); },
+    subscribeCustomerChat(conversationId, onUpdate) {
+      return backend?.subscribeCustomerChat ? backend.subscribeCustomerChat(conversationId, onUpdate) : () => {};
+    },
+    async loadAllChatConversations() { return reqB().loadAllChatConversations(); },
+    async loadAdminChatMessages(conversationId) { return reqB().loadAdminChatMessages(conversationId); },
+    async adminSetChatMode(conversationId, mode) { return reqB().adminSetChatMode(conversationId, mode); },
+    async adminSendChatMessage(payload) { return reqB().adminSendChatMessage(payload); },
+    async adminMarkChatRead(conversationId) { return reqB().adminMarkChatRead(conversationId); },
+    subscribeAdminLiveChat(onChange) {
+      return backend?.subscribeAdminLiveChat ? backend.subscribeAdminLiveChat(onChange) : () => {};
+    },
   };
 
   window.Store = Store;

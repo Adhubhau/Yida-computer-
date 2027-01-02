@@ -1598,6 +1598,130 @@ async function createSupabaseAdapter() {
     loginWithGoogle,
     checkAdminSession,
     logout,
+    /* ---------- Live Chat Handover (AI + Human) ---------- */
+    async startOrGetChatConversation({ customerName = '', customerPhone = '' } = {}) {
+      await initialAuthPromise;
+      assertActiveCustomer();
+      const { data, error } = await supabase.rpc('start_or_get_chat_conversation', {
+        p_customer_name: str(customerName, 100),
+        p_customer_phone: str(customerPhone, 20),
+      });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    async getCustomerChatMessages(conversationId) {
+      await initialAuthPromise;
+      assertActiveCustomer();
+      const { data, error } = await supabase.rpc('get_customer_chat_messages', {
+        p_conversation_id: conversationId,
+      });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    async sendCustomerChatMessage({ conversationId, message, clientMsgId = '', customerName = '', customerPhone = '' }) {
+      await initialAuthPromise;
+      assertActiveCustomer();
+      const { data, error } = await supabase.rpc('send_customer_chat_message', {
+        p_conversation_id: conversationId,
+        p_message: str(message, 2000),
+        p_client_msg_id: str(clientMsgId, 80),
+        p_customer_name: str(customerName, 100),
+        p_customer_phone: str(customerPhone, 20),
+      });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    subscribeCustomerChat(conversationId, onUpdate) {
+      if (!conversationId || typeof onUpdate !== 'function') return () => {};
+      const ch = supabase
+        .channel(`cust-chat-${conversationId}-${makeRand(4)}`)
+        .on('postgres_changes', {
+          event: 'UPDATE',
+          schema: 'public',
+          table: 'chat_conversations',
+          filter: `id=eq.${conversationId}`,
+        }, () => onUpdate())
+        .subscribe();
+      return () => { try { supabase.removeChannel(ch); } catch {} };
+    },
+    async loadAllChatConversations() {
+      assertActiveAdmin();
+      const { data, error } = await supabase
+        .from('chat_conversations')
+        .select('id,customer_id,customer_name,customer_phone,status,chat_mode,mode_version,assigned_admin,unread_for_admin,last_message_preview,last_message_at,created_at,updated_at')
+        .order('last_message_at', { ascending: false })
+        .limit(200);
+      if (error) throw new Error(error.message);
+      return (data || []).map((r) => ({
+        id: r.id,
+        customerId: r.customer_id,
+        customerName: r.customer_name || 'Customer',
+        customerPhone: r.customer_phone || '',
+        status: r.status || 'open',
+        chatMode: r.chat_mode || 'AI_ACTIVE',
+        modeVersion: Number(r.mode_version) || 1,
+        assignedAdmin: r.assigned_admin || null,
+        unread: Number(r.unread_for_admin) || 0,
+        lastMessagePreview: r.last_message_preview || '',
+        lastMessageAt: r.last_message_at || r.updated_at || r.created_at,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at,
+      }));
+    },
+    async loadAdminChatMessages(conversationId) {
+      assertActiveAdmin();
+      const { data, error } = await supabase
+        .from('chat_messages')
+        .select('id,conversation_id,sender_type,message,read_status,created_at')
+        .eq('conversation_id', conversationId)
+        .order('created_at', { ascending: true })
+        .limit(250);
+      if (error) throw new Error(error.message);
+      return (data || []).map((m) => ({
+        id: m.id,
+        conversationId: m.conversation_id,
+        senderType: m.sender_type,
+        message: m.message,
+        readStatus: Boolean(m.read_status),
+        createdAt: m.created_at,
+      }));
+    },
+    async adminSetChatMode(conversationId, mode) {
+      assertActiveAdmin();
+      const { data, error } = await supabase.rpc('admin_set_chat_mode', {
+        p_conversation_id: conversationId,
+        p_mode: mode,
+      });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    async adminSendChatMessage({ conversationId, message, clientMsgId = '' }) {
+      assertActiveAdmin();
+      const { data, error } = await supabase.rpc('admin_send_chat_message', {
+        p_conversation_id: conversationId,
+        p_message: str(message, 2000),
+        p_client_msg_id: str(clientMsgId, 80),
+      });
+      if (error) throw new Error(error.message);
+      return data;
+    },
+    async adminMarkChatRead(conversationId) {
+      assertActiveAdmin();
+      const { error } = await supabase.rpc('admin_mark_chat_read', {
+        p_conversation_id: conversationId,
+      });
+      if (error) return false;
+      return true;
+    },
+    subscribeAdminLiveChat(onChange) {
+      if (typeof onChange !== 'function') return () => {};
+      const ch = supabase
+        .channel(`admin-live-chat-${makeRand(4)}`)
+        .on('postgres_changes', { event: '*', schema: 'public', table: 'chat_conversations' }, (payload) => onChange('conv', payload))
+        .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'chat_messages' }, (payload) => onChange('msg', payload))
+        .subscribe();
+      return () => { try { supabase.removeChannel(ch); } catch {} };
+    },
   };
 }
 
