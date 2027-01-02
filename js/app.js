@@ -2251,7 +2251,7 @@
     const sendBtn = $('#yeSendBtn');
     if (!body) return;
     if (sendBtn) { sendBtn.disabled = aiState.loading; sendBtn.textContent = aiState.loading ? '…' : 'Send'; }
-    setYeBadge(aiState.loading ? 'Typing…' : 'Online · Shopping Assistant');
+    setYeBadge(aiState.loading ? 'Typing…' : 'Online · Yida Computers Support');
 
     const html = yeMessages.map((msg) => {
       if (msg.role === 'user') {
@@ -2420,8 +2420,20 @@
 
       if (!edgeUrl) throw new Error('local');
       const token = Store.getAccessToken ? await Store.getAccessToken() : '';
+      if (!token) {
+        const local = eng.recommendProducts(liveCatalog, rawQuery || displayQuery, prefs, 3);
+        aiState.result = local;
+        yeMessages.push({
+          role: 'bot',
+          text: 'Sign in for full support from Yida Expert! Meanwhile, here are live in-stock catalog matches:',
+          recommendations: local.recommendations || [],
+          followUpPrompts: ['Compare top 2 options', 'Gaming laptop under ₹80,000', 'Video editing PC'],
+          warn: true,
+        });
+        return;
+      }
       const headers = { 'Content-Type': 'application/json' };
-      if (token) headers.Authorization = `Bearer ${token}`;
+      headers.Authorization = `Bearer ${token}`;
       const resp = await fetch(edgeUrl, {
         method: 'POST',
         headers,
